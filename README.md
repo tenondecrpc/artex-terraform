@@ -1,7 +1,5 @@
 # artex-terraform
 
-[Español](README.es.md)
-
 Terraform to run [ARTEX](https://github.com/BaaRai/ARTEX), an autonomous penetration testing
 platform, in your own cloud account and test your own websites with it. Choose the deployment that
 fits your company, fill in one file, and apply it.

@@ -38,7 +38,7 @@ applied the change to a real account, say so in the pull request.
 - **Never commit** account IDs, emails, addresses, domains, or findings of a real company. Examples
   use `111111111111`, `203.0.113.0/24`, and `example.com`. `check.sh` refuses any other email or
   account ID, but it cannot know the rest.
-- The code and the documentation are in English. A change to `README.md` goes to `README.es.md` too.
+- The code and the documentation are in English, and there are no translations for now.
 
 ## Add a cloud
 
