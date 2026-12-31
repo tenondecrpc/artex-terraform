@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Checks the whole repository, here and in CI. It needs no AWS account: the tests
+# replace AWS with mocks.
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit 1
+
+# A check that does not run must not read as one that passes.
+missing=""
+for tool in terraform tflint trivy gitleaks shellcheck git; do
+  command -v "$tool" >/dev/null || missing="$missing $tool"
+done
+[ -z "$missing" ] || {
+  echo "Not installed:$missing. See CONTRIBUTING.md"
+  exit 1
+}
+
+logs="$(mktemp -d)"
+trap 'rm -rf "$logs"' EXIT
+
+modules="$(find aws/modules -name versions.tf -not -path '*/.terraform/*' -exec dirname {} \; | sort)"
+deployments="$(find aws/deployments -name versions.tf -not -path '*/.terraform/*' -exec dirname {} \; | sort)"
+
+export TF_PLUGIN_CACHE_DIR="${TF_PLUGIN_CACHE_DIR:-$PWD/.terraform-plugin-cache}"
+mkdir -p "$TF_PLUGIN_CACHE_DIR"
+init() {
+  local log="$logs/${1//\//-}-init"
+  terraform -chdir="$1" init -backend=false -input=false -lockfile=readonly >"$log" 2>&1 || {
+    cat "$log"
+    echo "init failed in $1"
+    touch "$logs/init.stop"
+  }
+}
+# One after the other: two that write in the plugin cache at once can break it.
+for directory in $deployments; do
+  init "$directory"
+done
+# The modules commit no lock file. With the one of a deployment, what they need is
+# already in the cache, and nothing is written.
+for directory in $modules; do
+  cp aws/deployments/ec2/.terraform.lock.hcl "$directory/"
+  init "$directory" &
+done
+wait
+[ ! -e "$logs/init.stop" ] || exit 1
+tflint --init >"$logs/init" 2>&1 || {
+  cat "$logs/init"
+  exit 1
+}
+
+run() {
+  local name="$1"
+  shift
+  "$@" >"$logs/$name.log" 2>&1 || touch "$logs/$name.failed"
+}
+
+run fmt terraform fmt -check -recursive -diff &
+run shellcheck shellcheck scripts/*.sh aws/modules/ec2/files/*.sh &
+run secrets gitleaks dir --no-banner --redact . &
+run tflint tflint --recursive --config="$PWD/.tflint.hcl" &
+run trivy trivy config --quiet --exit-code 1 --severity HIGH,CRITICAL --skip-dirs '**/.terraform' . &
+for directory in $modules $deployments; do
+  name="${directory//\//-}"
+  (
+    run "$name-validate" terraform -chdir="$directory" validate -no-color
+    run "$name-test" terraform -chdir="$directory" test -no-color
+  ) &
+done
+wait
+
+for failed in "$logs"/*.failed; do
+  [ -e "$failed" ] || break
+  echo "== $(basename "$failed" .failed)"
+  cat "${failed%.failed}.log"
+done
+grep -h '^Success!.*passed' "$logs"/*-test.log
+! ls "$logs"/*.failed >/dev/null 2>&1 || {
+  echo "The repository does not pass"
+  exit 1
+}
+echo "The repository passes"

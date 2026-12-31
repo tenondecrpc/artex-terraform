@@ -1,0 +1,32 @@
+# Terraform
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+*.tfvars
+*.tfvars.json
+*.tfbackend
+backend.tf
+override.tf
+*_override.tf
+crash.log
+crash.*.log
+.terraform-plugin-cache/
+# Only the deployments pin their providers.
+aws/modules/**/.terraform.lock.hcl
+
+# Credentials
+.env
+.env.*
+*.pem
+*-key.json
+*credentials*.json
+kubeconfig*
+.kube/
+.aws/
+
+# Workstation
+.DS_Store
+.idea/
+.vscode/

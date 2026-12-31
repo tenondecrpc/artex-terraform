@@ -1,0 +1,64 @@
+mock_provider "aws" {
+  mock_data "aws_partition" {
+    defaults = {
+      partition = "aws"
+    }
+  }
+}
+
+variables {
+  name_prefix              = "artex-test"
+  kubernetes_version       = "1.36"
+  control_plane_subnet_ids = ["subnet-11111111111111111", "subnet-22222222222222222"]
+  node_subnet_id           = "subnet-33333333333333333"
+  admin_cidrs              = ["203.0.113.10/32"]
+  node_instance_type       = "t3.xlarge"
+}
+
+run "the_tasks_are_isolated" {
+  command = plan
+
+  assert {
+    condition     = jsondecode(aws_eks_addon.vpc_cni.configuration_values).enableNetworkPolicy == "true"
+    error_message = "Without NetworkPolicy ARTEX starts no task."
+  }
+
+  assert {
+    condition     = aws_launch_template.node.metadata_options[0].http_put_response_hop_limit == 1 && aws_launch_template.node.metadata_options[0].http_tokens == "required"
+    error_message = "A pod could read the credentials of the node."
+  }
+
+  assert {
+    condition     = strcontains(base64decode(aws_launch_template.node.user_data), "podPidsLimit: 2048")
+    error_message = "A task could exhaust the processes of the node."
+  }
+}
+
+run "the_api_is_not_open" {
+  command = plan
+
+  assert {
+    condition     = aws_eks_cluster.this.vpc_config[0].public_access_cidrs == toset(["203.0.113.10/32"])
+    error_message = "Only admin_cidrs may reach the API."
+  }
+}
+
+run "refuses_the_whole_internet" {
+  command = plan
+
+  variables {
+    admin_cidrs = ["0.0.0.0/0"]
+  }
+
+  expect_failures = [var.admin_cidrs]
+}
+
+run "refuses_an_old_kubernetes" {
+  command = plan
+
+  variables {
+    kubernetes_version = "1.30"
+  }
+
+  expect_failures = [var.kubernetes_version]
+}

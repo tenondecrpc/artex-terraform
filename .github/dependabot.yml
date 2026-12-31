@@ -1,0 +1,13 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+  - package-ecosystem: terraform
+    directories:
+      - /aws/deployments/ec2
+      - /aws/deployments/eks/cluster
+      - /aws/deployments/eks/app
+    schedule:
+      interval: monthly
