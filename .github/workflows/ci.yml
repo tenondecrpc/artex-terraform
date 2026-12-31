@@ -25,3 +25,7 @@ jobs:
           fetch-depth: 0
       - run: sudo ./scripts/install-ci-tools.sh
       - run: ./scripts/check.sh
+        env:
+          # TFLint downloads its plugin with it: without a token, GitHub counts the downloads
+          # of every machine that shares the address. It only reads.
+          GITHUB_TOKEN: ${{ github.token }}
