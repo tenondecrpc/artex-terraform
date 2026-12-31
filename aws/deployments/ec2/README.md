@@ -9,7 +9,7 @@ You need Terraform 1.12 or later, the AWS CLI, and its
 [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html).
 
 ```bash
-cp terraform.tfvars.example terraform.tfvars   # set the account, the Region, and the environment
+cp terraform.tfvars.example terraform.tfvars   # set the account and the Region
 terraform init
 terraform apply
 ```

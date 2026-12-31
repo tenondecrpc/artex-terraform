@@ -1,5 +1,5 @@
 variable "name_prefix" {
-  description = "Prefix of every resource name, as <project_name>-<environment>. It is also the name of the cluster."
+  description = "Prefix of every resource name, as <project_name>-<deployment>-<environment>. It is also the name of the cluster."
   type        = string
 }
 

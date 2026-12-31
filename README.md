@@ -56,7 +56,7 @@ an access key.
 ```bash
 git clone https://github.com/tenondecrpc/artex-terraform.git
 cd artex-terraform/aws/deployments/ec2
-cp terraform.tfvars.example terraform.tfvars   # set the account, the Region, and the environment
+cp terraform.tfvars.example terraform.tfvars   # set the account and the Region
 terraform init
 terraform apply
 ```
@@ -84,10 +84,11 @@ To deploy it from GitHub, and approve each change with a button, see
 What ARTEX sees of the tested sites goes to the LLM provider that you configure. Check that your
 company allows it.
 
-## Several environments
+## Environment
 
-One deployment is used for as many environments as you need, each with its own `environment`, its own
-variables, and its own state: see [docs/environments.md](docs/environments.md).
+One ARTEX tests as many websites as you want, so there is one environment, `dev`, and you do not have
+to set it. For a second copy, or to keep the state in a bucket, see
+[docs/environments.md](docs/environments.md).
 
 ## More
 

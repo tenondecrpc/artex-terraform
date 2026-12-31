@@ -1,5 +1,5 @@
 variable "name_prefix" {
-  description = "Prefix of every resource name, as <project_name>-<environment>."
+  description = "Prefix of every resource name, as <project_name>-<deployment>-<environment>."
   type        = string
 }
 

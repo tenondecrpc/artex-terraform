@@ -1,7 +1,6 @@
 # Copy to terraform.tfvars, which git ignores.
 aws_account_id = "111111111111"
 region         = "us-east-1"
-environment    = "dev"
 
 # instance_type       = "t3.xlarge"
 # data_volume_size_gb = 100

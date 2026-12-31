@@ -66,7 +66,7 @@ You need to administer the AWS account. Use one that is only for ARTEX.
 
 ## Use it
 
-1. Start `Deploy` with the action `plan`, a deployment, and an environment, such as `dev`.
+1. Start `Deploy` with the action `plan` and a deployment. Leave the environment as `dev`.
 2. Read the plan in the summary of the run. It says first what it destroys or replaces.
 3. In that same page, **Review deployments → Approve and deploy** applies that plan, and not a new
    one. **Reject** leaves AWS as it is.
@@ -88,6 +88,10 @@ aws s3 cp s3://<StateBucket>/artex/ec2/dev.tfstate - | jq -r .outputs.egress_ip.
 ```
 
 In EKS, it is in `artex/eks-cluster/dev.tfstate`.
+
+If you delete the stack `artex-github`, its bucket stays, because without the state Terraform forgets
+what it created. The name is taken from then on, so to create the stack again, first remove everything
+that you deployed, and then empty and delete that bucket.
 
 ## What anybody can see
 

@@ -1,7 +1,10 @@
 # Environments and state
 
-Each environment is the same deployment with another `environment`, another variables file, and
-another state. Never use one state for two environments: Terraform would replace the first with the
+One ARTEX tests as many websites as you want, so most companies only need `dev`, the default. EC2 and
+EKS can be in the same account at the same time: their names are `artex-ec2-dev` and `artex-eks-dev`.
+
+A second copy of ARTEX, such as one to try an upgrade, is the same deployment with another
+`environment`, another variables file, and another state. Never use one state for two environments: Terraform would replace the first with the
 second.
 
 ## Where the state is

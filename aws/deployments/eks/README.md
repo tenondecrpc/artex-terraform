@@ -14,7 +14,7 @@ From your computer, you need Terraform 1.12 or later, git, the AWS CLI, and `kub
 
    ```bash
    cd cluster
-   cp terraform.tfvars.example terraform.tfvars   # set the account, the environment, and admin_cidrs
+   cp terraform.tfvars.example terraform.tfvars   # set the account, the Region, and admin_cidrs
    terraform init
    terraform apply
    ```
@@ -23,7 +23,7 @@ From your computer, you need Terraform 1.12 or later, git, the AWS CLI, and `kub
 
    ```bash
    cd ../app
-   cp terraform.tfvars.example terraform.tfvars   # set the account and cluster_name
+   cp terraform.tfvars.example terraform.tfvars   # set the account and the Region
    terraform init
    terraform apply
    ```

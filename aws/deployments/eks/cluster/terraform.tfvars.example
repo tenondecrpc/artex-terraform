@@ -1,7 +1,6 @@
 # Copy to terraform.tfvars, which git ignores.
 aws_account_id = "111111111111"
 region         = "us-east-1"
-environment    = "dev"
 
 # Your public address: curl https://checkip.amazonaws.com
 admin_cidrs = ["203.0.113.10/32"]

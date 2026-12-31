@@ -22,7 +22,7 @@ on:
         default: ec2
         required: true
       environment:
-        description: "Environment, such as dev"
+        description: "Environment (dev, unless you have a second copy)"
         type: string
         default: dev
         required: true

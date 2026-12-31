@@ -69,7 +69,7 @@ environment="${3:-}"
 
 directory="aws/deployments/${deployment/-//}"
 states="s3://$STATE_BUCKET/artex"
-cluster="artex-$environment"
+cluster="artex-eks-$environment"
 
 # from_state <deployment> <jq filter>: reads the state of another deployment.
 from_state() {

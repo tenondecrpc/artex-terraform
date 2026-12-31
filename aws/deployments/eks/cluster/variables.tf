@@ -26,8 +26,9 @@ variable "project_name" {
 }
 
 variable "environment" {
-  description = "Second part of every resource name, such as dev or prod. Each environment has its own state: see docs/environments.md."
+  description = "Last part of the prefix of every resource, as in artex-eks-dev. Change it only for a second copy of ARTEX: see docs/environments.md."
   type        = string
+  default     = "dev"
 
   validation {
     condition     = can(regex("^[a-z][a-z0-9]{1,9}$", var.environment))
