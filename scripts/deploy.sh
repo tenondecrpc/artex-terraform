@@ -5,8 +5,6 @@
 #   deploy.sh plan <environment>            saves a plan, and shows it
 #   deploy.sh plan-destroy <environment>    the same, to remove everything
 #   deploy.sh apply <environment>           applies the plan of this same run
-#   deploy.sh close                         leaves only admin_cidrs in the API of the
-#                                           cluster, if this job opened it to its machine
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -57,42 +55,6 @@ if [ "$action" = check ]; then
   exit
 fi
 
-# What this job opened, and what has to stay when it closes it.
-opened="${RUNNER_TEMP:?}/opened.json"
-
-# set_cidrs <cluster> <JSON list>: the only addresses that the API of the cluster answers to.
-set_cidrs() {
-  local cluster="$1" wanted current update status
-  wanted="$(jq -c 'unique' <<<"$2")"
-  aws eks wait cluster-active --name "$cluster"
-  current="$(aws eks describe-cluster --name "$cluster" --query cluster.resourcesVpcConfig.publicAccessCidrs --output json | jq -c 'unique')"
-  [ "$current" != "$wanted" ] || return 0
-  update="$(aws eks update-cluster-config --name "$cluster" --query update.id --output text \
-    --resources-vpc-config "publicAccessCidrs=$(jq -r 'join(",")' <<<"$wanted")")"
-  for _ in $(seq 90); do
-    status="$(aws eks describe-update --name "$cluster" --update-id "$update" --query update.status --output text)"
-    case "$status" in
-      Successful) return 0 ;;
-      InProgress) sleep "${POLL_SECONDS:-10}" ;;
-      *) break ;;
-    esac
-  done
-  fail "The addresses of the API of $cluster did not change: $status"
-}
-
-if [ "$action" = close ]; then
-  [ -e "$opened" ] || exit 0
-  cluster="$(jq -r .cluster "$opened")"
-  if ! status="$(aws eks describe-cluster --name "$cluster" --query cluster.status --output text 2>&1)"; then
-    grep -q ResourceNotFoundException <<<"$status" || fail "$(redact <<<"$status")"
-    echo "$cluster is gone, and its API with it"
-    exit
-  fi
-  set_cidrs "$cluster" "$(jq -c .admin_cidrs "$opened")"
-  echo "The API of $cluster answers only to admin_cidrs"
-  exit
-fi
-
 : "${AWS_ACCOUNT_ID:?}" "${AWS_REGION:?}" "${STATE_BUCKET:?}" "${GITHUB_SHA:?}" "${GITHUB_RUN_ID:?}"
 environment="${2:?}"
 root="aws/environments/$environment"
@@ -124,22 +86,20 @@ show() {
   printf '```\n'
 }
 
-# Lets this machine reach the API of the cluster, which answers only to admin_cidrs. A
-# machine of GitHub has another address each time.
+# Brings the API of the cluster, which has no public address, to this machine until the
+# script ends. It is what a person does with eks_tunnel_command.
 open() {
-  local cluster admin_cidrs mine endpoint
-  cluster="$(planned -r '[.prior_state | .. | objects | select(.type? == "aws_eks_cluster") | .values.name] | first')"
-  admin_cidrs="$(planned -c .variables.admin_cidrs.value)"
-  mine="$(curl -fsS4 --retry 3 https://checkip.amazonaws.com)/32"
-  # Before it opens anything: close has to work also if the rest breaks.
-  jq -n --arg cluster "$cluster" --argjson admin_cidrs "$admin_cidrs" '$ARGS.named' >"$opened"
-  set_cidrs "$cluster" "$(jq -c --arg mine "$mine" '. + [$mine]' <<<"$admin_cidrs")"
-  # Without this, the plan would take this machine out again.
-  export TF_VAR_temporary_cidrs="[\"$mine\"]"
+  local command tunnel log="${RUNNER_TEMP:?}/tunnel.log"
+  command="$(terraform -chdir="$root" output -raw eks_tunnel_command)"
+  read -ra tunnel <<<"$command"
+  "${tunnel[@]}" >"$log" 2>&1 &
+  # The plugin of Session Manager ends the session when it is interrupted.
+  # shellcheck disable=SC2064 # The process of now.
+  trap "pkill -INT -P $! || true" EXIT
   # Any answer will do, also one that asks for credentials.
-  endpoint="$(aws eks describe-cluster --name "$cluster" --query cluster.endpoint --output text)"
-  curl -sk -o /dev/null --max-time 10 --retry 30 --retry-delay 5 --retry-all-errors "$endpoint/livez" ||
-    fail "The API of $cluster does not answer to this machine"
+  curl -sk -o /dev/null --max-time 10 --retry "${TUNNEL_RETRIES:-20}" --retry-delay 3 --retry-all-errors \
+    "https://localhost:${command##*localPortNumber=}/livez" ||
+    fail "The tunnel to the API of the cluster did not open: $(redact <"$log" | tail -n 3)"
 }
 
 # The role of a plan cannot write the state, so it cannot lock it either.
@@ -206,8 +166,8 @@ case "$action" in
       [ "$inside" = false ] || open
       plan -destroy
     else
-      # First, everything but what is inside the cluster, whose API does not answer to this
-      # machine yet, or does not exist.
+      # First, everything but what is inside the cluster: the tunnel to its API may not
+      # exist yet.
       plan -target=module.networking -target=module.ec2 -target=module.eks
       refuse_to_lose_data
       # In variables, because a test hides the errors of what it runs.

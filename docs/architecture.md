@@ -53,9 +53,9 @@ has no inbound rules, so a public subnet opens nothing.
 
 ```mermaid
 flowchart LR
-  person([You]) -- kubectl, from admin_cidrs --> api[EKS control plane]
+  person([You]) -- Session Manager --> tunnel
   subgraph vpc[VPC]
-    api
+    tunnel[Tunnel instance, no inbound rules] -- port 443 --> api[EKS control plane, no public address]
     subgraph node[Private subnet, one node]
       panel[panel] --> db[(PostgreSQL)]
       panel --> runner[runner]
@@ -67,10 +67,15 @@ flowchart LR
   proxy --> nat -- fixed address --> sites([Tested sites])
 ```
 
-- **The cluster and ARTEX are in one state, with everything else.** One `terraform apply` creates both.
-  The price is that every plan has to reach the API of the cluster, to read what is inside. When it
-  cannot, because your address changed, a plan of `module.eks` alone still works:
-  [how to do it](eks.md#if-something-fails).
+- **The API of the cluster has no public address**, in any environment, and there is no option to give it
+  one. The way in is [a tunnel](eks.md#the-tunnel) of Session Manager, which asks for an IAM identity
+  and opens no port. A VPN would do the same for about 73 USD a month and one more thing to maintain, and
+  CloudShell can run `kubectl` but not show the console of ARTEX.
+- **The tunnel is an instance of its own**, and not the node, so that the node, where the tools attack,
+  does not need the permissions of Session Manager.
+- **The cluster and ARTEX are in one state, with everything else.** The price is that the first time
+  takes two steps, and that every plan has to go through the tunnel, to read what is inside. A plan of
+  `module.eks` alone does not need it.
 - **The control plane has two `/28` subnets of its own.** The policies of ARTEX name the addresses of
   the Kubernetes API, and AWS can change them. This way they are always in a known range.
 - **The network policies are the ones of the Amazon VPC CNI**, with no other add-on. It shares rules

@@ -89,7 +89,7 @@ Resources:
       Url: https://token.actions.githubusercontent.com
       ClientIdList: [sts.amazonaws.com]
 
-  # The most that the role of the instance and the one of the flow logs can do, whatever
+  # The most that the roles of the instances and the one of the flow logs can do, whatever
   # their policies say. The deploy role writes a policy only under this ceiling, so it
   # cannot make itself an administrator. It is what Session Manager needs, without its
   # access to the parameters of the account, and what the flow logs need.
@@ -185,24 +185,31 @@ Resources:
             Resource:
               - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*" }
               - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:instance-profile/${ProjectName}-*" }
+          # The API of a cluster has no public address. To deploy ARTEX inside one, GitHub
+          # goes through the same tunnel as people. It can open no shell in any instance.
+          - Sid: UseTunnelOfTheCluster
+            Effect: Allow
+            Action: ssm:StartSession
+            Resource: { Fn::Sub: "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/*" }
+            Condition:
+              StringLike: { "ssm:resourceTag/Name": { Fn::Sub: "${ProjectName}-eks-*-tunnel" } }
+              BoolIfExists: { "ssm:SessionDocumentAccessCheck": "true" }
+          - Sid: OnlyToForwardAPort
+            Effect: Allow
+            Action: ssm:StartSession
+            Resource: { Fn::Sub: "arn:${AWS::Partition}:ssm:${AWS::Region}::document/AWS-StartPortForwardingSessionToRemoteHost" }
+          - Sid: UseAndCloseItsOwnSessions
+            Effect: Allow
+            Action: [ssm:TerminateSession, ssmmessages:OpenDataChannel]
+            Resource: { Fn::Sub: "arn:${AWS::Partition}:ssm:*:*:session/*" }
+            Condition: { StringEquals: { "ssm:resourceTag/aws:ssmmessages:session-id": "${aws:userid}" } }
 
   PlanRole:
     Type: AWS::IAM::Role
     Properties:
       RoleName: artex-github-plan-role
-      Description: Lets GitHub Actions plan ARTEX. It only opens the API of a cluster to itself
+      Description: Lets GitHub Actions plan ARTEX. It changes nothing
       ManagedPolicyArns: [{ Ref: ReadPolicy }]
-      Policies:
-        # To plan what is inside a cluster, whose API answers only to a list of addresses.
-        # Being on the list is not enough to enter: Terraform lets this role in, to read.
-        - PolicyName: artex-github-plan-policy
-          PolicyDocument:
-            Version: "2012-10-17"
-            Statement:
-              - Sid: OpenClusterToThisMachine
-                Effect: Allow
-                Action: eks:UpdateClusterConfig
-                Resource: { Fn::Sub: "arn:${AWS::Partition}:eks:${AWS::Region}:${AWS::AccountId}:cluster/${ProjectName}-*" }
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -266,8 +273,8 @@ Resources:
                 Effect: Allow
                 Action: [s3:DeleteObject, s3:GetObject]
                 Resource: { Fn::Sub: "${State.Arn}/plans/*" }
-              # Without ec2:AuthorizeSecurityGroupIngress: GitHub cannot open the
-              # instance to anybody.
+              # Without ec2:AuthorizeSecurityGroupIngress, which is below only for the
+              # cluster: GitHub cannot open the instance to anybody.
               - Sid: CreateNetworkAndInstance
                 Effect: Allow
                 Action:
@@ -360,7 +367,32 @@ Resources:
                 Effect: Allow
                 Action: eks:*
                 Resource: { Fn::Sub: "arn:${AWS::Partition}:eks:${AWS::Region}:${AWS::AccountId}:*/${ProjectName}-*" }
-              # The roles of the instance and of the flow logs, always with the ceiling.
+              # Whatever a plan says. EKS gives a public address to a cluster that does
+              # not say that it wants none, so to create one it has to be said.
+              - Sid: NeverCreateAPublicCluster
+                Effect: Deny
+                Action: eks:CreateCluster
+                Resource: "*"
+                Condition: { BoolIfExists: { "eks:endpointPublicAccess": "true" } }
+              - Sid: NeverMakeAClusterPublic
+                Effect: Deny
+                Action: eks:UpdateClusterConfig
+                Resource: "*"
+                Condition: { Bool: { "eks:endpointPublicAccess": "true" } }
+              # The rule that lets the tunnel in, in the group that EKS makes for a
+              # cluster. EKS puts that tag, and nobody else can.
+              - Sid: OpenTheClusterToItsTunnel
+                Effect: Allow
+                Action: ec2:AuthorizeSecurityGroupIngress
+                Resource: { Fn::Sub: "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:security-group/*" }
+                Condition: { StringLike: { "aws:ResourceTag/aws:eks:cluster-name": { Fn::Sub: "${ProjectName}-*" } } }
+              # The same rule, with its tags. Alone it gives nothing.
+              - Sid: TagThatRule
+                Effect: Allow
+                Action: ec2:AuthorizeSecurityGroupIngress
+                Resource: { Fn::Sub: "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:security-group-rule/*" }
+                Condition: { StringLike: { "aws:RequestTag/project": { Ref: ProjectName } } }
+              # The roles of the instances and of the flow logs, always with the ceiling.
               - Sid: GiveRolesPermissionsUnderTheCeiling
                 Effect: Allow
                 Action:

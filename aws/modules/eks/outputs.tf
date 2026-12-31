@@ -9,8 +9,15 @@ output "cluster_name" {
 }
 
 output "endpoint" {
-  description = "Address of the API of the cluster."
+  description = "Address of the API of the cluster, which only answers inside its VPC."
   value       = aws_eks_cluster.this.endpoint
+}
+
+output "tunnel_instance_id" {
+  description = "Instance that forwards a port to the API of the cluster. Known only once it can."
+  value       = aws_instance.tunnel.id
+
+  depends_on = [aws_vpc_security_group_ingress_rule.api_from_tunnel]
 }
 
 output "ca_certificate" {

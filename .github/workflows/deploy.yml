@@ -97,11 +97,6 @@ jobs:
           # Optional: what terraform.tfvars has on a workstation.
           TFVARS: ${{ secrets[format('TFVARS_{0}', inputs.environment)] }}
         run: ./scripts/deploy.sh "$ACTION" "$ENVIRONMENT"
-      # To plan what is inside a cluster, its API is open to this machine. Also when the
-      # run fails or somebody cancels it.
-      - name: Close the API of the cluster
-        if: always() && steps.plan.outcome != 'skipped'
-        run: ./scripts/deploy.sh close
 
   apply:
     name: Apply
@@ -132,8 +127,4 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
           mask-aws-account-id: true
       - name: Apply the plan that was approved
-        id: apply
         run: ./scripts/deploy.sh apply "$ENVIRONMENT"
-      - name: Close the API of the cluster
-        if: always() && steps.apply.outcome != 'skipped'
-        run: ./scripts/deploy.sh close

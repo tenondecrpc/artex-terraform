@@ -13,24 +13,19 @@ variable "kubernetes_version" {
   }
 }
 
+variable "vpc_id" {
+  description = "VPC of the cluster."
+  type        = string
+}
+
 variable "control_plane_subnet_ids" {
   description = "Two subnets in different zones, used by the control plane and nothing else."
   type        = list(string)
 }
 
 variable "node_subnet_id" {
-  description = "Private subnet of the nodes, with a route to the internet."
+  description = "Private subnet of the nodes and of the tunnel, with a route to the internet."
   type        = string
-}
-
-variable "admin_cidrs" {
-  description = "Public addresses that may reach the API of the cluster, such as [\"203.0.113.10/32\"]."
-  type        = list(string)
-
-  validation {
-    condition     = length(var.admin_cidrs) > 0 && alltrue([for cidr in var.admin_cidrs : can(cidrhost(cidr, 0)) && try(tonumber(split("/", cidr)[1]) >= 16, false)])
-    error_message = "admin_cidrs needs at least one CIDR, and none wider than a /16: the API must not be open to the internet."
-  }
 }
 
 variable "admin_role_arns" {
@@ -43,6 +38,12 @@ variable "viewer_role_arns" {
   description = "IAM roles that read everything in the cluster, its secrets too, and change nothing. GitHub Actions plans with one: see docs/github-actions.md."
   type        = set(string)
   default     = []
+}
+
+variable "permissions_boundary_arn" {
+  description = "Policy that limits what the role of the tunnel can do, whatever its own policy says."
+  type        = string
+  default     = null
 }
 
 variable "node_instance_type" {

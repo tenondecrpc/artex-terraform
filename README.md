@@ -17,7 +17,7 @@ fits your company, fill in one file, and apply it.
 | **For** | Almost everybody: one team, some tests at a time | Companies that already work with Kubernetes |
 | **What runs** | One instance with Docker Compose | A cluster with one node and the Helm chart of ARTEX |
 | **Isolation of each test** | Containers and Docker networks | Pods, NetworkPolicy, and admission policies |
-| **You pay for** | One instance, its disks, one public address | The same, plus the EKS control plane and a NAT gateway |
+| **You pay for** | One instance, its disks, one public address | The same, plus the EKS control plane, a NAT gateway, and a small instance to enter |
 | **You maintain** | Nothing day to day: Ubuntu installs its security updates | The version of Kubernetes and its add-ons |
 
 If you are not sure, use EC2. You can also have both: `ec2_enabled` and
@@ -35,8 +35,8 @@ details.
 
 ## What every deployment guarantees
 
-- **Nobody reaches the console from the internet.** You open it through AWS Systems Manager or
-  `kubectl`, with your AWS identity.
+- **Nothing is open to the internet**, neither the console nor the API of the cluster. You reach them
+  through AWS Session Manager, with your AWS identity.
 - **One fixed outbound address**, the `ec2_egress_ip` or `eks_egress_ip` output, so that whoever
   watches the tested sites recognizes the traffic.
 - **A test cannot reach the credentials of the cloud account.**
@@ -61,9 +61,9 @@ terraform init
 terraform apply
 ```
 
-That deploys EC2. For EKS, set `eks_enabled = true` in `terraform.tfvars` before the `apply`. The
-guides of [EC2](docs/ec2.md) and [EKS](docs/eks.md) continue from there: the first login, upgrades,
-backups, and how to remove everything.
+That deploys EC2. [EKS](docs/eks.md#deploy) takes one more step, because the API of its cluster has no
+public address. The guides of [EC2](docs/ec2.md) and [EKS](docs/eks.md) continue from there: the first
+login, upgrades, backups, and how to remove everything.
 
 To deploy it from GitHub, and approve each change with a button, see
 [Deploy from GitHub Actions, without access keys](docs/github-actions.md).
@@ -78,7 +78,7 @@ aws/
 └── modules/            What the environments are made of
     ├── networking/       A VPC, for EC2 or for EKS
     ├── ec2/              One instance with ARTEX
-    ├── eks/              A cluster with one node
+    ├── eks/              A cluster with one node, and the tunnel to its API
     └── eks-app/          ARTEX in that cluster
 ```
 

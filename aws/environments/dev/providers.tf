@@ -11,34 +11,38 @@ provider "aws" {
   }
 }
 
-# The two below enter the cluster of this same configuration. Without EKS they have
-# nothing to do, and connect to nothing.
+# The two below enter the cluster of this same configuration, whose API has no public
+# address: they need the tunnel of eks_tunnel_command open. Without EKS they have nothing
+# to do, and connect to nothing.
 locals {
-  cluster_endpoint       = one(module.eks[*].endpoint)
-  cluster_ca_certificate = one(module.eks[*].ca_certificate)
+  tunnel_port = 9443
 
-  cluster_auth = {
-    api_version = "client.authentication.k8s.io/v1"
-    command     = "aws"
-    args        = ["eks", "get-token", "--region", var.region, "--cluster-name", local.name_prefix["eks"]]
+  cluster = {
+    host                   = var.eks_enabled ? "https://localhost:${local.tunnel_port}" : null
+    cluster_ca_certificate = one(module.eks[*].ca_certificate)
+    # The name that the certificate must have: a tunnel to another cluster is refused.
+    tls_server_name = one([for endpoint in module.eks[*].endpoint : trimprefix(endpoint, "https://")])
+
+    exec = {
+      api_version = "client.authentication.k8s.io/v1"
+      command     = "aws"
+      args        = ["eks", "get-token", "--region", var.region, "--cluster-name", local.name_prefix["eks"]]
+    }
   }
 }
 
 provider "kubernetes" {
-  host                   = local.cluster_endpoint
-  cluster_ca_certificate = local.cluster_ca_certificate
+  host                   = local.cluster.host
+  cluster_ca_certificate = local.cluster.cluster_ca_certificate
+  tls_server_name        = local.cluster.tls_server_name
 
   exec {
-    api_version = local.cluster_auth.api_version
-    command     = local.cluster_auth.command
-    args        = local.cluster_auth.args
+    api_version = local.cluster.exec.api_version
+    command     = local.cluster.exec.command
+    args        = local.cluster.exec.args
   }
 }
 
 provider "helm" {
-  kubernetes = {
-    host                   = local.cluster_endpoint
-    cluster_ca_certificate = local.cluster_ca_certificate
-    exec                   = local.cluster_auth
-  }
+  kubernetes = local.cluster
 }

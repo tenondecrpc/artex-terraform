@@ -60,7 +60,6 @@ You need to administer the AWS account. Use one that is only for ARTEX.
    ```hcl
    eks_enabled     = true
    ec2_enabled     = false                                              # true, to have both
-   admin_cidrs     = ["203.0.113.10/32"]                                # your public address
    admin_role_arns = ["arn:aws:iam::111111111111:role/platform-admin"]  # who enters, besides GitHub
    ```
 
@@ -119,10 +118,13 @@ tell a company that somebody may be testing it. If you cannot show that, deploy 
 - **It changes nothing in Terraform without your approval.** AWS gives the role that applies only to
   a job in the environment `aws`. Whoever administers the repository can take the reviewers out of
   that environment, so be careful with who does.
-- **It cannot open the instance of EC2.** It has no permission to add an inbound rule.
-- **It opens the API of the cluster to itself** while it plans or applies what is inside, because its
-  machine has another address each time, and it leaves only `admin_cidrs` at the end. This is the one
-  change that needs no approval. The API still asks for an IAM identity that the cluster knows.
+- **It cannot open the instance of EC2.** It can only add an inbound rule to the group that EKS makes for
+  a cluster, which has no public address.
+- **It cannot give the API of a cluster a public address**: AWS refuses it, whatever the plan says.
+- **It enters the cluster through [the same tunnel](eks.md#the-tunnel) as people**, with its own role, and
+  only while it plans or applies what is inside: installing ARTEX and upgrading it happens in there. Its
+  roles can forward a port, and cannot open a shell in any instance. Your daily use of ARTEX does not go
+  through GitHub.
 - **To plan what is inside the cluster, it reads everything in the cluster**, its secrets too.
 - **It cannot create users or access keys**, or make itself an administrator. The roles that it
   creates have a ceiling, `artex-boundary`, that it cannot change, and the ones of a cluster only

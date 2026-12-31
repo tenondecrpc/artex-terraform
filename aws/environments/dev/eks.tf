@@ -5,12 +5,13 @@ module "eks" {
 
   name_prefix              = local.name_prefix["eks"]
   kubernetes_version       = var.kubernetes_version
+  vpc_id                   = module.networking["eks"].vpc_id
   control_plane_subnet_ids = module.networking["eks"].control_plane_subnet_ids
   node_subnet_id           = module.networking["eks"].node_subnet_id
-  admin_cidrs              = concat(var.admin_cidrs, var.temporary_cidrs)
   admin_role_arns          = var.admin_role_arns
   viewer_role_arns         = var.viewer_role_arns
   node_instance_type       = var.node_instance_type
+  permissions_boundary_arn = var.permissions_boundary_arn
 }
 
 # The chart of ARTEX is in its repository and in no registry. A module without

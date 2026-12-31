@@ -32,10 +32,10 @@ resource "aws_cloudwatch_log_group" "cluster" {
   retention_in_days = var.log_retention_days
 }
 
-# The API is public so that people can work without a VPN, but only from
-# admin_cidrs, which cannot be the whole internet, and with an IAM identity. EKS
-# encrypts everything that the API stores, with a key of AWS that has no charge.
-#trivy:ignore:AVD-AWS-0040 trivy:ignore:AVD-AWS-0039
+# The API has no public address: people and GitHub reach it through tunnel.tf, and
+# enter with an IAM identity. EKS encrypts everything that the API stores, with a key
+# of AWS that has no charge.
+#trivy:ignore:AVD-AWS-0039
 resource "aws_eks_cluster" "this" {
   name     = var.name_prefix
   role_arn = aws_iam_role.cluster.arn
@@ -60,8 +60,7 @@ resource "aws_eks_cluster" "this" {
   vpc_config {
     subnet_ids              = var.control_plane_subnet_ids
     endpoint_private_access = true
-    endpoint_public_access  = true
-    public_access_cidrs     = var.admin_cidrs
+    endpoint_public_access  = false
   }
 
   kubernetes_network_config {

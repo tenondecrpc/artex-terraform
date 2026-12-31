@@ -93,7 +93,7 @@ variable "data_volume_size_gb" {
 }
 
 variable "permissions_boundary_arn" {
-  description = "Policy that limits what the roles of the instance and of the flow logs can do, whatever their own policies say. GitHub Actions needs it: see docs/github-actions.md."
+  description = "Policy that limits what the roles of the instances and of the flow logs can do, whatever their own policies say. GitHub Actions needs it: see docs/github-actions.md."
   type        = string
   default     = null
 }
@@ -113,18 +113,6 @@ variable "keep_final_snapshot" {
 }
 
 # On EKS
-
-variable "admin_cidrs" {
-  description = "Public addresses that may reach the API of the cluster, such as [\"203.0.113.10/32\"]. EKS needs at least one."
-  type        = list(string)
-  default     = []
-}
-
-variable "temporary_cidrs" {
-  description = "Only for scripts/deploy.sh: the address of the machine of GitHub, which the API of the cluster answers to during one run. People go in admin_cidrs."
-  type        = list(string)
-  default     = []
-}
 
 variable "admin_role_arns" {
   description = "IAM roles or users that administer the cluster, besides whoever creates it."
