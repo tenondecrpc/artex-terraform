@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# What .github/workflows/deploy.yml runs. A deployment is ec2, eks-cluster, or eks-app.
+# What .github/workflows/deploy.yml runs. An environment is a folder of aws/environments.
 # Usage:
-#   deploy.sh check <action> <deployment>  says what is missing or wrong
-#   deploy.sh plan <deployment>            saves a plan, and shows it
-#   deploy.sh plan-destroy <deployment>    the same, to remove everything
-#   deploy.sh apply <deployment>           applies the plan of this same run
-#   deploy.sh open|close eks-app           lets this machine reach the API of the
-#                                          cluster, or only admin_cidrs
+#   deploy.sh check <action> <environment>  says what is missing or wrong
+#   deploy.sh plan <environment>            saves a plan, and shows it
+#   deploy.sh plan-destroy <environment>    the same, to remove everything
+#   deploy.sh apply <environment>           applies the plan of this same run
+#   deploy.sh close                         leaves only admin_cidrs in the API of the
+#                                           cluster, if this job opened it to its machine
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -27,7 +27,7 @@ redact() {
 }
 
 check() {
-  local action="$1" deployment="$2" variable approvers
+  local action="$1" environment="$2" variable approvers
   [ "${GITHUB_REF:-}" = refs/heads/main ] || fail "Start it from main: AWS trusts no other branch"
   for variable in AWS_ACCOUNT_ID AWS_REGION STATE_BUCKET; do
     [ -z "${!variable:-}" ] || continue
@@ -44,14 +44,11 @@ check() {
     --jq '[.protection_rules[] | select(.type == "required_reviewers") | .reviewers[]] | length' 2>/dev/null)" || approvers=0
   [ "$approvers" -gt 0 ] ||
     fail "The environment aws of this repository has no required reviewers, so a plan would be applied without your approval: see docs/github-actions.md"
-  case "$deployment" in
-    ec2 | eks-cluster | eks-app) ;;
-    *) fail "The deployment is ec2, eks-cluster, or eks-app" ;;
-  esac
   case "$action" in
     plan | plan-destroy) ;;
     *) fail "The action is plan or plan-destroy" ;;
   esac
+  [ -e "aws/environments/$environment/versions.tf" ] || fail "There is no environment $environment in aws/environments"
 }
 
 action="${1:-}"
@@ -59,26 +56,14 @@ if [ "$action" = check ]; then
   check "${2:-}" "${3:-}"
   exit
 fi
-deployment="${2:-}"
-: "${AWS_ACCOUNT_ID:?}" "${AWS_REGION:?}" "${STATE_BUCKET:?}"
 
-directory="aws/deployments/${deployment/-//}"
-states="s3://$STATE_BUCKET/artex"
+# What this job opened, and what has to stay when it closes it.
+opened="${RUNNER_TEMP:?}/opened.json"
 
-# from_state <deployment> <jq filter>: reads the state of another deployment.
-from_state() {
-  aws s3 cp --only-show-errors "$states/$1.tfstate" - | jq -ce "$2"
-}
-
-# Says the name of the cluster, or stops.
-cluster_name() {
-  from_state eks-cluster .outputs.cluster_name.value | jq -r . || fail "There is no cluster. Deploy eks-cluster first, from here"
-}
-
-# set_cidrs <JSON list>: the only addresses that the API of the cluster answers to.
+# set_cidrs <cluster> <JSON list>: the only addresses that the API of the cluster answers to.
 set_cidrs() {
-  local wanted current update status
-  wanted="$(jq -c 'unique' <<<"$1")"
+  local cluster="$1" wanted current update status
+  wanted="$(jq -c 'unique' <<<"$2")"
   aws eks wait cluster-active --name "$cluster"
   current="$(aws eks describe-cluster --name "$cluster" --query cluster.resourcesVpcConfig.publicAccessCidrs --output json | jq -c 'unique')"
   [ "$current" != "$wanted" ] || return 0
@@ -95,120 +80,191 @@ set_cidrs() {
   fail "The addresses of the API of $cluster did not change: $status"
 }
 
-case "$action" in
-  open | close)
-    # From the state, and not from the cluster: what a run that broke left open goes too.
-    cluster="$(cluster_name)"
-    admin_cidrs="$(from_state eks-cluster .outputs.admin_cidrs.value)"
-    if [ "$action" = close ]; then
-      set_cidrs "$admin_cidrs"
-      echo "The API of $cluster answers only to admin_cidrs"
-      exit
-    fi
-    mine="$(curl -fsS4 --retry 3 https://checkip.amazonaws.com)"
-    set_cidrs "$(jq -c --arg mine "$mine/32" '. + [$mine]' <<<"$admin_cidrs")"
-    # Any answer will do, also one that asks for credentials.
-    endpoint="$(aws eks describe-cluster --name "$cluster" --query cluster.endpoint --output text)"
-    curl -sk -o /dev/null --max-time 10 --retry 30 --retry-delay 5 --retry-all-errors "$endpoint/livez" ||
-      fail "The API of $cluster does not answer to this machine"
+if [ "$action" = close ]; then
+  [ -e "$opened" ] || exit 0
+  cluster="$(jq -r .cluster "$opened")"
+  if ! status="$(aws eks describe-cluster --name "$cluster" --query cluster.status --output text 2>&1)"; then
+    grep -q ResourceNotFoundException <<<"$status" || fail "$(redact <<<"$status")"
+    echo "$cluster is gone, and its API with it"
     exit
-    ;;
-esac
+  fi
+  set_cidrs "$cluster" "$(jq -c .admin_cidrs "$opened")"
+  echo "The API of $cluster answers only to admin_cidrs"
+  exit
+fi
 
-: "${GITHUB_SHA:?}" "${GITHUB_RUN_ID:?}"
+: "${AWS_ACCOUNT_ID:?}" "${AWS_REGION:?}" "${STATE_BUCKET:?}" "${GITHUB_SHA:?}" "${GITHUB_RUN_ID:?}"
+environment="${2:?}"
+root="aws/environments/$environment"
 # In the bucket, and not in GitHub, where anybody could download it.
-saved="s3://$STATE_BUCKET/plans/$deployment/$GITHUB_SHA-$GITHUB_RUN_ID.tfplan"
+saved="s3://$STATE_BUCKET/plans/$GITHUB_SHA-$GITHUB_RUN_ID.tfplan"
 
 # What it writes is for everybody to read.
 tf() {
-  terraform -chdir="$directory" "$@" 2>&1 | redact
+  terraform -chdir="$root" "$@" 2>&1 | redact
 }
 
-cp "$directory/backend.tf.example" "$directory/backend.tf"
-tf init -input=false -lockfile=readonly -no-color \
-  -backend-config="bucket=$STATE_BUCKET" \
-  -backend-config="key=artex/$deployment.tfstate" \
-  -backend-config="region=$AWS_REGION"
-
+# planned <options of jq>: reads the plan that is in the folder.
+planned() {
+  terraform -chdir="$root" show -json saved.tfplan | jq "$@"
+}
+# What the plan destroys or replaces, by its address.
+destroyed() {
+  # shellcheck disable=SC2016 # The backticks are of Markdown.
+  planned -r '.resource_changes[]? | select(.change.actions | index("delete")) | "- `\(.address)`"'
+}
+# changes <module>: says true if the plan changes something of it.
+changes() {
+  # shellcheck disable=SC2016 # The variable is of jq.
+  planned --arg prefix "module.$1[" '[.resource_changes[]? | select(.address | startswith($prefix)) | .change.actions - ["no-op", "read"]] | any(. != [])'
+}
 show() {
   printf '```\n'
   tf show -no-color saved.tfplan
   printf '```\n'
 }
-# What the plan destroys or replaces, by its address.
-destroyed() {
-  terraform -chdir="$directory" show -json saved.tfplan |
-    jq -r '.resource_changes[]? | select(.change.actions | index("delete")) | "- `\(.address)`"'
+
+# Lets this machine reach the API of the cluster, which answers only to admin_cidrs. A
+# machine of GitHub has another address each time.
+open() {
+  local cluster admin_cidrs mine endpoint
+  cluster="$(planned -r '[.prior_state | .. | objects | select(.type? == "aws_eks_cluster") | .values.name] | first')"
+  admin_cidrs="$(planned -c .variables.admin_cidrs.value)"
+  mine="$(curl -fsS4 --retry 3 https://checkip.amazonaws.com)/32"
+  # Before it opens anything: close has to work also if the rest breaks.
+  jq -n --arg cluster "$cluster" --argjson admin_cidrs "$admin_cidrs" '$ARGS.named' >"$opened"
+  set_cidrs "$cluster" "$(jq -c --arg mine "$mine" '. + [$mine]' <<<"$admin_cidrs")"
+  # Without this, the plan would take this machine out again.
+  export TF_VAR_temporary_cidrs="[\"$mine\"]"
+  # Any answer will do, also one that asks for credentials.
+  endpoint="$(aws eks describe-cluster --name "$cluster" --query cluster.endpoint --output text)"
+  curl -sk -o /dev/null --max-time 10 --retry 30 --retry-delay 5 --retry-all-errors "$endpoint/livez" ||
+    fail "The API of $cluster does not answer to this machine"
 }
+
+# The role of a plan cannot write the state, so it cannot lock it either.
+plan() {
+  tf plan -input=false -lock=false -no-color -out=saved.tfplan "$@"
+}
+
+# What AWS can keep when everything is removed, which is billed until somebody deletes it.
+leftovers() {
+  local project
+  project="$(planned -r .variables.project_name.value)"
+  {
+    aws ec2 describe-volumes --query 'Volumes[].VolumeId' --output text \
+      --filters Name=tag:kubernetes.io/created-for/pvc/namespace,Values=artex
+    aws ec2 describe-snapshots --query 'Snapshots[].SnapshotId' --output text \
+      --owner-ids self --filters "Name=tag:project,Values=$project"
+    aws logs describe-log-groups --query 'logGroups[].logGroupName' --output text \
+      --log-group-name-prefix "/aws/eks/$project-eks-$environment/"
+  } | tr -s '[:space:]' '\n' | sed '/^$/d; s/^/- /'
+}
+
+# Each of these takes with it what ARTEX found, or the password of its database.
+refuse_to_lose_data() {
+  local lost
+  lost="$(destroyed)"
+  if grep -qE 'aws_ebs_volume\.data|aws_eks_cluster\.|helm_release\.|kubernetes_' <<<"$lost"; then
+    {
+      echo "## The plan was refused"
+      echo
+      echo "$lost"
+    } >>"$summary"
+    fail "The plan destroys something that holds the data of ARTEX. It was not saved"
+  fi
+}
+
+# The values of the plan, also to apply it: terraform init downloads the chart of the version
+# of ARTEX that they say.
+values="$root/github.auto.tfvars"
+if [ "$action" = apply ]; then
+  if ! aws s3 cp --only-show-errors "$saved" "$root/saved.tfplan" || ! aws s3 cp --only-show-errors "$saved.tfvars" "$values"; then
+    fail "The plan of this run is gone: it was applied already, or a week has passed. Plan again"
+  fi
+else
+  printf '%s\n' "${TFVARS:-}" >"$values"
+fi
+cp "$root/backend.tf.example" "$root/backend.tf"
+tf init -input=false -lockfile=readonly -no-color \
+  -backend-config="bucket=$STATE_BUCKET" \
+  -backend-config="key=artex/$environment.tfstate" \
+  -backend-config="region=$AWS_REGION"
 
 case "$action" in
   plan | plan-destroy)
     export TF_VAR_aws_account_id="$AWS_ACCOUNT_ID" TF_VAR_region="$AWS_REGION"
     export TF_VAR_permissions_boundary_arn="arn:aws:iam::$AWS_ACCOUNT_ID:policy/artex-boundary"
-    # The next plans of eks-app read the cluster with this role.
+    # The next plans read what is inside the cluster with this role.
     export TF_VAR_viewer_role_arns="[\"arn:aws:iam::$AWS_ACCOUNT_ID:role/artex-github-plan-role\"]"
-    printf '%s\n' "${TFVARS:-}" >"$directory/github.auto.tfvars"
 
-    # GitHub creates the cluster, so without this nobody else could enter it.
-    if [ "$deployment $action" = "eks-cluster plan" ] && ! grep -q '^ *admin_role_arns' <<<"${TFVARS:-}"; then
-      fail "Write admin_role_arns, and admin_cidrs, in the secret TFVARS: see docs/github-actions.md"
+    rest=""
+    if [ "$action" = plan-destroy ]; then
+      # It does not ask the cluster yet: only what is inside it needs its API.
+      plan -destroy -refresh=false >/dev/null
+      inside="$(changes eks_app)"
+      [ "$inside" = false ] || open
+      plan -destroy
+    else
+      # First, everything but what is inside the cluster, whose API does not answer to this
+      # machine yet, or does not exist.
+      plan -target=module.networking -target=module.ec2 -target=module.eks
+      refuse_to_lose_data
+      # In variables, because a test hides the errors of what it runs.
+      eks="$(planned .variables.eks_enabled.value)"
+      nobody="$(planned '.variables.admin_role_arns.value == []')"
+      cluster_changes="$(changes eks)"
+      if [ "$eks" = false ]; then
+        plan
+      elif [ "$nobody" = true ]; then
+        # GitHub creates the cluster, so without this nobody else could enter it.
+        fail "Write admin_role_arns in the secret TFVARS_$environment: see docs/github-actions.md"
+      elif [ "$cluster_changes" = true ]; then
+        rest="**What is inside the cluster is not in this plan.** After you apply it, start \`Deploy\` again for the rest."
+      else
+        open
+        plan
+      fi
+      refuse_to_lose_data
     fi
-    # Without the cluster, nothing would delete the volumes, and they would be billed.
-    if [ "$deployment $action" = "eks-cluster plan-destroy" ] &&
-      [ "$(from_state eks-app '.resources | length' 2>/dev/null || echo 0)" != 0 ]; then
-      fail "ARTEX is still in the cluster. Remove eks-app first"
-    fi
-
-    mode=()
-    [ "$action" = plan ] || mode=(-destroy)
-    # The role of a plan cannot write the state, so it cannot lock it either.
-    tf plan -input=false -lock=false -no-color -out=saved.tfplan ${mode[@]+"${mode[@]}"}
     lost="$(destroyed)"
     {
-      echo "## $action of $deployment"
+      echo "## $action of $environment: $(planned -r '[(.variables | select(.ec2_enabled.value) | "EC2"), (.variables | select(.eks_enabled.value) | "EKS")] | join(" and ")')"
       echo
       echo "**Only a plan: nothing has changed in AWS.**"
       echo
+      [ -z "$rest" ] || printf '%s\n\n' "$rest"
       [ -z "$lost" ] || printf '**It destroys or replaces:**\n\n%s\n\n' "$lost"
       show
     } >>"$summary"
-    # Each of these takes with it what ARTEX found, or the password of its database.
-    if [ "$action" = plan ] && grep -qE 'aws_ebs_volume\.data|aws_eks_cluster\.|helm_release\.|kubernetes_' <<<"$lost"; then
-      fail "The plan replaces something that holds the data of ARTEX. It was not saved"
-    fi
-    if [ "$(terraform -chdir="$directory" show -json saved.tfplan | jq .applyable)" != true ]; then
+    applyable="$(planned .applyable)"
+    if [ "$applyable" != true ]; then
       echo "**There is nothing to apply.**" | tee -a "$summary"
       exit
     fi
-    aws s3 cp --only-show-errors "$directory/saved.tfplan" "$saved"
+    aws s3 cp --only-show-errors "$values" "$saved.tfvars"
+    aws s3 cp --only-show-errors "$root/saved.tfplan" "$saved"
     echo "saved=true" >>"${GITHUB_OUTPUT:-/dev/null}"
     printf '\n**To apply this plan, approve it in this same page: Review deployments.** It counts for a week.\n' >>"$summary"
     ;;
   apply)
-    aws s3 cp --only-show-errors "$saved" "$directory/saved.tfplan" ||
-      fail "The plan of this run is gone: it was applied already, or a week has passed. Plan again"
     {
-      echo "## Applying the plan of $deployment"
+      echo "## Applying the plan of $environment"
       echo
       show
     } >>"$summary"
+    inside="$(changes eks_app)"
+    [ "$inside" = false ] || open
+    lost="$(destroyed)"
     tf apply -input=false -no-color saved.tfplan
     aws s3 rm --only-show-errors "$saved"
-    if [ "$deployment" = eks-app ] && grep -q kubernetes_namespace <<<"$(destroyed)"; then
-      # The cluster deletes the volumes on its own, a little later.
-      cluster="$(cluster_name)"
-      KUBECONFIG="$(mktemp)"
-      export KUBECONFIG
-      aws eks update-kubeconfig --name "$cluster" >/dev/null
-      for _ in $(seq 60); do
-        volumes="$(kubectl get pv -o name)"
-        [ -n "$volumes" ] || break
-        sleep "${POLL_SECONDS:-10}"
-      done
-      [ -z "$volumes" ] || fail "These volumes are still in the cluster. Do not remove it until they are gone: $volumes"
+    aws s3 rm --only-show-errors "$saved.tfvars"
+    if grep -q 'aws_vpc\.' <<<"$lost"; then
+      left="$(leftovers)"
+      [ -z "$left" ] || printf '\n**Still in the account, and billed. Delete what you do not need:**\n\n%s\n' "$left" | tee -a "$summary"
     fi
     {
-      printf '\n**Applied.** What comes next is in the README of aws/deployments/%s.\n\n```\n' "${deployment%%-*}"
+      printf '\n**Applied.** What comes next is in docs/ec2.md and docs/eks.md.\n\n```\n'
       tf output -no-color
       printf '```\n'
     } >>"$summary"

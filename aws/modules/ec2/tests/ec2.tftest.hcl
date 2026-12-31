@@ -14,10 +14,7 @@ variables {
   instance_type       = "t3.xlarge"
   data_volume_size_gb = 50
   keep_final_snapshot = true
-  artex_release = {
-    version = "0.7.3"
-    commit  = "1111111111111111111111111111111111111111"
-  }
+  artex_version       = "0.7.3"
 }
 
 run "nobody_reaches_the_credentials" {
@@ -45,56 +42,6 @@ run "the_disks_are_encrypted" {
   assert {
     condition     = aws_ebs_volume.data.final_snapshot
     error_message = "The findings would be lost with the volume."
-  }
-}
-
-run "refuses_a_moving_version" {
-  command = plan
-
-  variables {
-    artex_release = {
-      version = "latest"
-      commit  = "1111111111111111111111111111111111111111"
-    }
-  }
-
-  expect_failures = [var.artex_release]
-}
-
-run "refuses_a_tag_as_commit" {
-  command = plan
-
-  variables {
-    artex_release = {
-      version = "0.7.3"
-      commit  = "v0.7.3"
-    }
-  }
-
-  expect_failures = [var.artex_release]
-}
-
-run "refuses_a_vulnerable_version" {
-  command = plan
-
-  variables {
-    artex_release = {
-      version = "0.7.2"
-      commit  = "1111111111111111111111111111111111111111"
-    }
-  }
-
-  expect_failures = [var.artex_release]
-}
-
-run "accepts_a_later_version" {
-  command = plan
-
-  variables {
-    artex_release = {
-      version = "0.10.0"
-      commit  = "1111111111111111111111111111111111111111"
-    }
   }
 }
 

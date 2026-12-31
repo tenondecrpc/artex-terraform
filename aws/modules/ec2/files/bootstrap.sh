@@ -1,11 +1,11 @@
 # shellcheck shell=bash
-# First boot of the instance. Terraform puts the shebang, ARTEX_VERSION,
-# ARTEX_COMMIT, and DATA_VOLUME_ID before this file.
+# First boot of the instance. Terraform puts the shebang, ARTEX_VERSION, and
+# DATA_VOLUME_ID before this file.
 #
 # It also runs on the instance that replaces another one: what is already on the
 # data volume is kept, and only the release of ARTEX changes.
 set -euo pipefail
-: "${ARTEX_VERSION:?}" "${ARTEX_COMMIT:?}" "${DATA_VOLUME_ID:?}"
+: "${ARTEX_VERSION:?}" "${DATA_VOLUME_ID:?}"
 
 # People enter through Session Manager. Without SSH, there is one service less that
 # a container could reach on its host.
@@ -61,13 +61,12 @@ echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.d
 apt-get update -q
 apt-get install -yq docker-ce docker-ce-cli containerd.io docker-compose-plugin
 
-# By commit and not by tag: a tag can be moved to other code.
 [ -d "$app/.git" ] || {
   git init -q "$app"
   git -C "$app" remote add origin https://github.com/BaaRai/ARTEX.git
 }
-git -C "$app" fetch -q --depth 1 origin "$ARTEX_COMMIT"
-git -C "$app" checkout -q --force --detach "$ARTEX_COMMIT"
+git -C "$app" fetch -q --depth 1 origin "refs/tags/v$ARTEX_VERSION"
+git -C "$app" checkout -q --force --detach FETCH_HEAD
 cd "$app"
 
 # The secrets are born here and never leave: they are not in the Terraform state.

@@ -4,6 +4,14 @@ mock_provider "aws" {
       partition = "aws"
     }
   }
+
+  # What EKS always answers.
+  mock_resource "aws_eks_cluster" {
+    defaults = {
+      endpoint              = "https://example.com"
+      certificate_authority = [{ data = "" }]
+    }
+  }
 }
 
 variables {

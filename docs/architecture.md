@@ -10,6 +10,20 @@ That pair decides where ARTEX can run. The runner needs something that creates c
 isolates their network on demand: the Docker engine, or the Kubernetes API with a network that
 enforces NetworkPolicy.
 
+## One environment, one state
+
+`aws/environments/dev` is one Terraform root. `ec2_enabled` and `eks_enabled` say what it has.
+They share the modules, the state, and the file with the values, and nothing in AWS: each has its own
+VPC and its own names. [Another environment](../CONTRIBUTING.md#add-an-environment) is another folder,
+with its own state.
+
+## One version of ARTEX
+
+`artex_version` is one value for the images, the Compose file of EC2, and the chart of EKS, so they
+cannot differ. It is in the variables, and not in Parameter Store, because `terraform init` downloads
+the chart before Terraform can read anything from AWS. This way a new version is also a plan that
+somebody reads.
+
 ## EC2
 
 ```mermaid
@@ -53,8 +67,10 @@ flowchart LR
   proxy --> nat -- fixed address --> sites([Tested sites])
 ```
 
-- **The cluster and ARTEX are two states.** The providers of Kubernetes and Helm need a cluster that
-  already exists. Together, a change to the cluster could leave Terraform unable to plan.
+- **The cluster and ARTEX are in one state, with everything else.** One `terraform apply` creates both.
+  The price is that every plan has to reach the API of the cluster, to read what is inside. When it
+  cannot, because your address changed, a plan of `module.eks` alone still works:
+  [how to do it](eks.md#if-something-fails).
 - **The control plane has two `/28` subnets of its own.** The policies of ARTEX name the addresses of
   the Kubernetes API, and AWS can change them. This way they are always in a known range.
 - **The network policies are the ones of the Amazon VPC CNI**, with no other add-on. It shares rules

@@ -12,16 +12,16 @@ fits your company, fill in one file, and apply it.
 
 ## Choose a deployment
 
-| | [EC2](aws/deployments/ec2) | [EKS](aws/deployments/eks) |
+| | [EC2](docs/ec2.md) | [EKS](docs/eks.md) |
 | --- | --- | --- |
 | **For** | Almost everybody: one team, some tests at a time | Companies that already work with Kubernetes |
 | **What runs** | One instance with Docker Compose | A cluster with one node and the Helm chart of ARTEX |
 | **Isolation of each test** | Containers and Docker networks | Pods, NetworkPolicy, and admission policies |
 | **You pay for** | One instance, its disks, one public address | The same, plus the EKS control plane and a NAT gateway |
 | **You maintain** | Nothing day to day: Ubuntu installs its security updates | The version of Kubernetes and its add-ons |
-| **Steps** | One `terraform apply` | Two: the cluster, and then ARTEX |
 
-If you are not sure, use EC2.
+If you are not sure, use EC2. You can also have both: `ec2_enabled` and
+`eks_enabled`, in `terraform.tfvars`, say which.
 
 **ECS is not offered.** ARTEX starts containers of its own for every test, and needs the Docker
 engine or the Kubernetes API for that. [Why not ECS](docs/architecture.md#why-not-ecs) has the
@@ -37,17 +37,17 @@ details.
 
 - **Nobody reaches the console from the internet.** You open it through AWS Systems Manager or
   `kubectl`, with your AWS identity.
-- **One fixed outbound address**, the `egress_ip` output, so that whoever watches the tested sites
-  recognizes the traffic.
+- **One fixed outbound address**, the `ec2_egress_ip` or `eks_egress_ip` output, so that whoever
+  watches the tested sites recognizes the traffic.
 - **A test cannot reach the credentials of the cloud account.**
 - **No secret in the Terraform state.** The API key of the LLM is entered in the console of ARTEX.
 - **No access key.** People enter AWS with their own sign-in, and GitHub Actions with OIDC.
-- **Fixed versions**: ARTEX comes from a commit, and its images from a full version.
+- **A fixed version of ARTEX**, `artex_version`, which only changes when you change it.
 - **A record that does not depend on ARTEX**: VPC flow logs, kept for 90 days.
 
-## Quick start with EC2
+## Quick start
 
-You need [Terraform](https://developer.hashicorp.com/terraform/install) 1.12 or later, the
+You need [Terraform](https://developer.hashicorp.com/terraform/install) 1.15 or later, the
 [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) with its
 [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html),
 an AWS account, and an API key of an LLM provider. Sign in to AWS with `aws sso login`, and not with
@@ -55,18 +55,35 @@ an access key. On Windows, use WSL.
 
 ```bash
 git clone https://github.com/tenondecrpc/artex-terraform.git
-cd artex-terraform/aws
+cd artex-terraform/aws/environments/dev
 cp terraform.tfvars.example terraform.tfvars   # set the account and the Region
-cd deployments/ec2
 terraform init
 terraform apply
 ```
 
-[The guide of that deployment](aws/deployments/ec2) continues from there: the first login, upgrades,
+That deploys EC2. For EKS, set `eks_enabled = true` in `terraform.tfvars` before the `apply`. The
+guides of [EC2](docs/ec2.md) and [EKS](docs/eks.md) continue from there: the first login, upgrades,
 backups, and how to remove everything.
 
 To deploy it from GitHub, and approve each change with a button, see
 [Deploy from GitHub Actions, without access keys](docs/github-actions.md).
+
+## What is where
+
+```
+aws/
+├── bootstrap/          What lets GitHub Actions enter AWS, without access keys
+├── environments/
+│   └── dev/            What you run: one Terraform root, with one state and one terraform.tfvars
+└── modules/            What the environments are made of
+    ├── networking/       A VPC, for EC2 or for EKS
+    ├── ec2/              One instance with ARTEX
+    ├── eks/              A cluster with one node
+    └── eks-app/          ARTEX in that cluster
+```
+
+There is one environment, `dev`. If you ever need another, it is
+[a copy of that folder](CONTRIBUTING.md#add-an-environment).
 
 ## Before the first test
 
@@ -78,7 +95,7 @@ To deploy it from GitHub, and approve each change with a button, see
    elsewhere, or behind a CDN, the rules of that provider apply too.
 3. **Start with a copy of the site**, not with production. A test can create data, lock accounts,
    and send emails.
-4. **Give the `egress_ip`** to whoever watches the sites.
+4. **Give that outbound address** to whoever watches the sites.
 5. **In ARTEX, limit each task to its domains, and turn Turbo mode off** when you create it: it
    approves the requests of the agent without asking you, and the console turns it on by default.
 

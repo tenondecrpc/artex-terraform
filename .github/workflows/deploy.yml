@@ -1,10 +1,10 @@
 name: Deploy
 # How each run looks in the list.
-run-name: "${{ inputs.action }}: ${{ inputs.deployment }}"
+run-name: "${{ inputs.action }}: ${{ inputs.environment }}"
 
-# Deploys what is in aws/deployments. Somebody starts it by hand, it plans, and it waits:
-# when a reviewer approves, it applies that same plan. It enters AWS with OIDC, as a role
-# that trusts this workflow by its name. See docs/github-actions.md.
+# Deploys one of aws/environments. Somebody starts it by hand, it plans, and it waits: when a
+# reviewer approves, it applies that same plan. It enters AWS with OIDC, as a role that
+# trusts this workflow by its name. See docs/github-actions.md.
 
 on:
   workflow_dispatch:
@@ -15,11 +15,11 @@ on:
         options: [plan, plan-destroy]
         default: plan
         required: true
-      deployment:
-        description: "Deployment (for EKS, the cluster goes first)"
+      environment:
+        description: "Environment (what it has is in its secret TFVARS)"
         type: choice
-        options: [ec2, eks-cluster, eks-app]
-        default: ec2
+        options: [dev]
+        default: dev
         required: true
 
 permissions:
@@ -36,7 +36,7 @@ defaults:
     shell: bash
 
 env:
-  DEPLOYMENT: ${{ inputs.deployment }}
+  ENVIRONMENT: ${{ inputs.environment }}
 
 jobs:
   # A job of its own: none of these tools runs where there is access to AWS.
@@ -61,7 +61,7 @@ jobs:
           STATE_BUCKET: ${{ secrets.STATE_BUCKET }}
           GH_TOKEN: ${{ github.token }}
           REPOSITORY_WITH_IDS: ${{ github.repository_owner }}@${{ github.repository_owner_id }}/${{ github.event.repository.name }}@${{ github.repository_id }}
-        run: ./scripts/deploy.sh check "$ACTION" "$DEPLOYMENT"
+        run: ./scripts/deploy.sh check "$ACTION" "$ENVIRONMENT"
       - run: sudo ./scripts/install-ci-tools.sh
       - run: ./scripts/check.sh
 
@@ -90,23 +90,18 @@ jobs:
           role-session-name: github-${{ github.run_id }}
           aws-region: ${{ vars.AWS_REGION }}
           mask-aws-account-id: true
-      # The API of the cluster answers only to admin_cidrs, and this machine has another
-      # address in each run.
-      - name: Open the API of the cluster to this machine
-        id: open
-        if: inputs.deployment == 'eks-app'
-        run: ./scripts/deploy.sh open "$DEPLOYMENT"
       - name: Plan
         id: plan
         env:
           ACTION: ${{ inputs.action }}
           # Optional: what terraform.tfvars has on a workstation.
-          TFVARS: ${{ secrets.TFVARS }}
-        run: ./scripts/deploy.sh "$ACTION" "$DEPLOYMENT"
-      # Also when the run fails or somebody cancels it.
+          TFVARS: ${{ secrets[format('TFVARS_{0}', inputs.environment)] }}
+        run: ./scripts/deploy.sh "$ACTION" "$ENVIRONMENT"
+      # To plan what is inside a cluster, its API is open to this machine. Also when the
+      # run fails or somebody cancels it.
       - name: Close the API of the cluster
-        if: always() && steps.open.outcome != 'skipped'
-        run: ./scripts/deploy.sh close "$DEPLOYMENT"
+        if: always() && steps.plan.outcome != 'skipped'
+        run: ./scripts/deploy.sh close
 
   apply:
     name: Apply
@@ -136,12 +131,9 @@ jobs:
           role-session-name: github-${{ github.run_id }}
           aws-region: ${{ vars.AWS_REGION }}
           mask-aws-account-id: true
-      - name: Open the API of the cluster to this machine
-        id: open
-        if: inputs.deployment == 'eks-app'
-        run: ./scripts/deploy.sh open "$DEPLOYMENT"
       - name: Apply the plan that was approved
-        run: ./scripts/deploy.sh apply "$DEPLOYMENT"
+        id: apply
+        run: ./scripts/deploy.sh apply "$ENVIRONMENT"
       - name: Close the API of the cluster
-        if: always() && steps.open.outcome != 'skipped'
-        run: ./scripts/deploy.sh close "$DEPLOYMENT"
+        if: always() && steps.apply.outcome != 'skipped'
+        run: ./scripts/deploy.sh close

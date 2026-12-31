@@ -1,0 +1,3 @@
+# The same line endings on every system. With the ones of Windows, the script that EC2 runs
+# on its first boot would fail.
+* text=auto eol=lf

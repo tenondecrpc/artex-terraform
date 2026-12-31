@@ -38,28 +38,9 @@ variable "keep_final_snapshot" {
   type        = bool
 }
 
-variable "artex_release" {
-  description = "Release of ARTEX: the tag of its images, and the commit of that release for the Compose file. The two must match."
-  type = object({
-    version = string
-    commit  = string
-  })
-
-  validation {
-    condition     = can(regex("^[0-9]+\\.[0-9]+\\.[0-9]+$", var.artex_release.version))
-    error_message = "artex_release.version must be a full version without the v, such as 0.7.3: a tag that moves would change what runs without a plan."
-  }
-
-  # SECURITY.md says why. Raise it when a release fixes something as serious.
-  validation {
-    condition     = try(tonumber(format("%d%03d%03d", split(".", var.artex_release.version)...)) >= 7003, false)
-    error_message = "artex_release.version must be 0.7.3 or later: in the versions before it, a tested site can take credentials from ARTEX."
-  }
-
-  validation {
-    condition     = can(regex("^[0-9a-f]{40}$", var.artex_release.commit))
-    error_message = "artex_release.commit must be a full commit hash of 40 characters."
-  }
+variable "artex_version" {
+  description = "Version of ARTEX, for its images and its Compose file."
+  type        = string
 }
 
 variable "permissions_boundary_arn" {

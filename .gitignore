@@ -5,8 +5,6 @@
 *.tfplan
 tfplan
 *.tfvars
-# These are only links to aws/terraform.tfvars, which stays out.
-!aws/deployments/**/terraform.tfvars
 *.tfvars.json
 *.tfbackend
 backend.tf
@@ -15,7 +13,7 @@ override.tf
 crash.log
 crash.*.log
 .terraform-plugin-cache/
-# Only the deployments pin their providers.
+# Only the environments pin their providers.
 aws/modules/**/.terraform.lock.hcl
 
 # Credentials

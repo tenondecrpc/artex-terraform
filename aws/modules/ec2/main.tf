@@ -86,8 +86,7 @@ resource "aws_instance" "this" {
   user_data_replace_on_change = true
   user_data = join("\n", [
     "#!/usr/bin/env bash",
-    "ARTEX_VERSION='${var.artex_release.version}'",
-    "ARTEX_COMMIT='${var.artex_release.commit}'",
+    "ARTEX_VERSION='${var.artex_version}'",
     "DATA_VOLUME_ID='${aws_ebs_volume.data.id}'",
     file("${path.module}/files/bootstrap.sh"),
   ])

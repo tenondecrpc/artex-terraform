@@ -2,6 +2,10 @@ data "aws_partition" "current" {}
 
 locals {
   policy_arn_prefix = "arn:${data.aws_partition.current.partition}:iam::aws:policy"
+
+  # The one that EKS would choose. Fixed, so that a plan already shows the network
+  # policies that name it.
+  service_cidr = "172.20.0.0/16"
 }
 
 resource "aws_iam_role" "cluster" {
@@ -58,6 +62,10 @@ resource "aws_eks_cluster" "this" {
     endpoint_private_access = true
     endpoint_public_access  = true
     public_access_cidrs     = var.admin_cidrs
+  }
+
+  kubernetes_network_config {
+    service_ipv4_cidr = local.service_cidr
   }
 
   depends_on = [

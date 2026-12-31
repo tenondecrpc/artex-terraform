@@ -1,9 +1,9 @@
 # Deploy from GitHub Actions, without access keys
 
-GitHub can deploy everything that this repository has for AWS: [EC2](../aws/deployments/ec2), and the
-two parts of [EKS](../aws/deployments/eks). It enters AWS with OIDC: for each run, GitHub signs a token
-that says which repository, workflow, and person it is, and AWS exchanges it for credentials that last
-one hour. There is no access key to store, rotate, or lose.
+GitHub can deploy everything that this repository has for AWS: [EC2](ec2.md), [EKS](eks.md), or both.
+It enters AWS with OIDC: for each run, GitHub signs a token that says which repository, workflow, and
+person it is, and AWS exchanges it for credentials that last one hour. There is no access key to
+store, rotate, or lose.
 
 It is optional. Without this setup, GitHub only checks the code.
 
@@ -41,7 +41,7 @@ You need to administer the AWS account. Use one that is only for ARTEX.
    ```
 
    If the account has the identity provider of GitHub already, add `GitHubProvider=existing`. If you
-   change `project_name`, add it too, such as `ProjectName=security`, and put it in `TFVARS` below.
+   change `project_name`, add it too, such as `ProjectName=security`, and put it in `TFVARS_DEV` below.
 
 5. **Copy the outputs of the stack** to **Settings → Secrets and variables → Actions**. The secrets
    give no access to anything: they are secrets so that GitHub hides them in the logs.
@@ -52,11 +52,14 @@ You need to administer the AWS account. Use one that is only for ARTEX.
    | `STATE_BUCKET` | Secret | `StateBucket` |
    | `AWS_REGION` | Variable | `Region` |
 
-6. **For EKS, or to change a value** of `aws/terraform.tfvars.example`, create one more secret,
-   `TFVARS`, with the same lines that `aws/terraform.tfvars` would have, and without the account and
-   the Region. It is one for every deployment. EKS needs these two:
+6. **For EKS, or to change a value** of
+   [`terraform.tfvars.example`](../aws/environments/dev/terraform.tfvars.example), create one more
+   secret, `TFVARS_DEV`, with the same lines that `terraform.tfvars` would have, and without the
+   account and the Region. Without it, GitHub deploys EC2. EKS needs these:
 
    ```hcl
+   eks_enabled     = true
+   ec2_enabled     = false                                              # true, to have both
    admin_cidrs     = ["203.0.113.10/32"]                                # your public address
    admin_role_arns = ["arn:aws:iam::111111111111:role/platform-admin"]  # who enters, besides GitHub
    ```
@@ -66,7 +69,8 @@ You need to administer the AWS account. Use one that is only for ARTEX.
 
 ## Use it
 
-1. Start `Deploy` with the action `plan` and a deployment.
+1. Start `Deploy` with the action `plan`. What it deploys is what `ec2_enabled` and
+   `eks_enabled` say: only EC2, unless `TFVARS_DEV` says something else.
 2. Read the plan in the summary of the run. It says first what it destroys or replaces.
 3. In that same page, **Review deployments → Approve and deploy** applies that plan, and not a new
    one. **Reject** leaves AWS as it is.
@@ -74,20 +78,30 @@ You need to administer the AWS account. Use one that is only for ARTEX.
 A plan waits for a week. While it waits, the next run waits too, so reject what you will not
 apply. If there is nothing to change, nothing asks for your approval.
 
-For EKS, deploy `eks-cluster` first and `eks-app` after. To remove everything, use `plan-destroy`: in
-EKS, `eks-app` first. A plan that replaces what holds the data of ARTEX is refused, because every
-finding is there.
+**The first time, EKS takes two runs**: one creates the cluster, and the other installs ARTEX in it. The
+same happens later with a plan that changes the cluster. The summary says when something is left for
+the next run.
 
-To open the console of ARTEX, follow the first login of [EC2](../aws/deployments/ec2/README.md#first-login)
-or [EKS](../aws/deployments/eks/README.md#first-login) from your computer, after `aws sso login`. The
-commands that it asks for are in the summary of the run. The address that the targets see is hidden
-there, and this shows it:
+To change the version of ARTEX, change the `default` of `artex_version` in
+[`variables.tf`](../aws/environments/dev/variables.tf), also from the page of GitHub, and start
+`Deploy`. Read first how to upgrade in the guide of [EC2](ec2.md#upgrade-artex) or
+[EKS](eks.md#upgrade-artex). A version in `TFVARS_DEV` wins over that one.
+
+To remove everything, use `plan-destroy`. It keeps no copy of the data, unless `keep_final_snapshot` was
+on, and its summary says if AWS left something behind. A `plan` that destroys or replaces what holds the data of
+ARTEX is refused, because every finding is there. That includes turning off `ec2_enabled` or
+`eks_enabled`: to remove only one of the two, do it [from your computer](state.md), with the steps of
+its guide.
+
+To open the console of ARTEX, follow the first login of [EC2](ec2.md#first-login) or
+[EKS](eks.md#first-login) from your computer, after `aws sso login`. The commands that it asks for are
+in the summary of the run. The address that the targets see is hidden there, and this shows it:
 
 ```bash
-aws s3 cp s3://<StateBucket>/artex/ec2.tfstate - | jq -r .outputs.egress_ip.value
+aws s3 cp s3://<StateBucket>/artex/dev.tfstate - | jq -r .outputs.ec2_egress_ip.value
 ```
 
-In EKS, it is in `artex/eks-cluster.tfstate`.
+In EKS, it is `.outputs.eks_egress_ip.value`.
 
 If you delete the stack `artex-github`, its bucket stays, because without the state Terraform forgets
 what it created. The name is taken from then on, so to create the stack again, first remove everything
@@ -106,10 +120,10 @@ tell a company that somebody may be testing it. If you cannot show that, deploy 
   a job in the environment `aws`. Whoever administers the repository can take the reviewers out of
   that environment, so be careful with who does.
 - **It cannot open the instance of EC2.** It has no permission to add an inbound rule.
-- **It opens the API of the cluster to itself** while it plans or applies `eks-app`, because its
+- **It opens the API of the cluster to itself** while it plans or applies what is inside, because its
   machine has another address each time, and it leaves only `admin_cidrs` at the end. This is the one
   change that needs no approval. The API still asks for an IAM identity that the cluster knows.
-- **To plan `eks-app`, it reads everything in the cluster**, its secrets too.
+- **To plan what is inside the cluster, it reads everything in the cluster**, its secrets too.
 - **It cannot create users or access keys**, or make itself an administrator. The roles that it
   creates have a ceiling, `artex-boundary`, that it cannot change, and the ones of a cluster only
   take the policies of AWS that EKS needs.

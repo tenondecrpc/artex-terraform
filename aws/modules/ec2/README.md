@@ -8,7 +8,7 @@ One instance that runs ARTEX with the Docker Compose file of its release.
   listens only on `127.0.0.1` of the instance. SSH is turned off.
 - The instance role allows Session Manager and nothing else.
 - The containers cannot reach the credentials of the instance: IMDSv2 with a single hop.
-- ARTEX comes from a fixed commit, and its images from a fixed version, 0.7.3 or later.
+- ARTEX and its images are of one full version, `artex_version`.
 - The database password and the runner token are generated on the instance. They are not in the
   Terraform state or in the user data.
 - The database, the evidence, and the keys are on a volume of their own, encrypted. Replacing the

@@ -17,27 +17,28 @@ done
 logs="$(mktemp -d)"
 trap 'rm -rf "$logs"' EXIT
 
+environments="$(find aws/environments -name versions.tf -not -path '*/.terraform/*' -exec dirname {} \; | sort)"
 modules="$(find aws/modules -name versions.tf -not -path '*/.terraform/*' -exec dirname {} \; | sort)"
-deployments="$(find aws/deployments -name versions.tf -not -path '*/.terraform/*' -exec dirname {} \; | sort)"
 
 export TF_PLUGIN_CACHE_DIR="${TF_PLUGIN_CACHE_DIR:-$PWD/.terraform-plugin-cache}"
 mkdir -p "$TF_PLUGIN_CACHE_DIR"
+# init <directory> <more options>
 init() {
   local log="$logs/${1//\//-}-init"
-  terraform -chdir="$1" init -backend=false -input=false -lockfile=readonly >"$log" 2>&1 || {
+  terraform -chdir="$1" init -backend=false -input=false "${@:2}" >"$log" 2>&1 || {
     cat "$log"
     echo "init failed in $1"
     touch "$logs/init.stop"
   }
 }
 # One after the other: two that write in the plugin cache at once can break it.
-for directory in $deployments; do
-  init "$directory"
+for directory in $environments; do
+  init "$directory" -lockfile=readonly
 done
-# The modules commit no lock file. With the one of a deployment, what they need is
-# already in the cache, and nothing is written.
+# The modules commit no lock file. With the one of dev, what they need is already in the
+# plugin cache. Nothing writes in it, so they can go at once.
 for directory in $modules; do
-  cp aws/deployments/ec2/.terraform.lock.hcl "$directory/"
+  cp aws/environments/dev/.terraform.lock.hcl "$directory/"
   init "$directory" &
 done
 wait
@@ -65,7 +66,7 @@ check_access() {
   }
   # These give no access: they are secrets so that GitHub hides them in public logs.
   if git grep --untracked -nIw -e secrets -- .github/workflows |
-    sed -E 's/secrets\.(AWS_ACCOUNT_ID|STATE_BUCKET|TFVARS) //g' |
+    sed -E "s/secrets(\.(AWS_ACCOUNT_ID|STATE_BUCKET)|\[format\('TFVARS_\{0\}', inputs\.environment\)\]) //g" |
     grep -w secrets; then
     echo "  ^ GitHub stores nothing that gives access: it enters a cloud with OIDC"
     broken=1
@@ -90,10 +91,6 @@ check_access() {
       broken=1
     fi
   done
-  if find aws/deployments -name '*.tfvars' ! -type l | grep .; then
-    echo "  ^ Write your values in aws/terraform.tfvars: git would publish this file"
-    broken=1
-  fi
   # AWS trusts the workflow by its name.
   grep -qx "name: $(sed -n 's/.*githubusercontent.com:workflow": //p' aws/bootstrap/github.yaml | sort -u)" .github/workflows/deploy.yml || {
     echo "The name of deploy.yml is not the one that aws/bootstrap/github.yaml trusts"
@@ -107,7 +104,17 @@ check_access() {
   return "$broken"
 }
 
-# Not -recursive: it fails while the links have no aws/terraform.tfvars to point to.
+# Only what git could publish: terraform.tfvars and the state have the real account.
+check_secrets() {
+  local copy="$logs/published" file
+  mkdir "$copy"
+  git ls-files -z -co --exclude-standard | while IFS= read -r -d '' file; do
+    [ ! -f "$file" ] || printf '%s\0' "$file"
+  done | tar --null -T - -cf - | tar -x -C "$copy"
+  gitleaks dir --no-banner --redact --verbose --config .gitleaks.toml "$copy"
+}
+
+# Not -recursive: how somebody writes their own terraform.tfvars does not matter.
 check_format() {
   find aws -name .terraform -prune -o -type f \( -name '*.tf' -o -name '*.tftest.hcl' \) -print0 |
     xargs -0 terraform fmt -check -diff
@@ -115,11 +122,11 @@ check_format() {
 run fmt check_format &
 run shellcheck shellcheck scripts/*.sh aws/modules/ec2/files/*.sh &
 run access check_access &
-run secrets gitleaks dir --no-banner --redact --verbose . &
+run secrets check_secrets &
 run secrets-in-history gitleaks git --no-banner --redact --verbose . &
 run tflint tflint --recursive --config="$PWD/.tflint.hcl" &
 run trivy trivy config --quiet --exit-code 1 --severity HIGH,CRITICAL --skip-dirs '**/.terraform' . &
-for directory in $modules $deployments; do
+for directory in $environments $modules; do
   name="${directory//\//-}"
   (
     run "$name-validate" terraform -chdir="$directory" validate -no-color

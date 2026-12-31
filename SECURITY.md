@@ -21,7 +21,7 @@ marks that text as untrusted, but no mark stops a model every time.
 In [CVE-2026-151911](https://nvd.nist.gov/vuln/detail/CVE-2026-151911), a page like that ran commands
 in the panel, beside the credentials of the other tasks. ARTEX closed that way in 0.7.1 and 0.7.2, and
 0.7.3 fixes another critical one, which took the credentials of the task itself. That is why this
-repository installs 0.7.3, and the EC2 deployment refuses anything older.
+repository installs 0.7.3, and refuses anything older.
 
 What is left: a page can still trick the agent into running commands in the container of its own
 task, and into misusing what that task knows. So:
@@ -48,7 +48,7 @@ task, and into misusing what that task knows. So:
   That is why the instance is only for ARTEX, and its role gives no access to the account.
 - **Docker on EC2.** Ubuntu updates itself, but not Docker, which comes from its own repository. An
   upgrade of ARTEX replaces the instance and installs the current one.
-- **The images.** They are fixed by version, not by digest: whoever controls the registry of ARTEX
-  could change them.
+- **The code and the images of ARTEX.** They are fixed by version, not by commit or digest: whoever
+  controls the repository or the registry of ARTEX could change what a version has.
 - **The outbound traffic.** The security groups let everything out, because a target can be anywhere.
   The limit is the scope of each task, in ARTEX.
