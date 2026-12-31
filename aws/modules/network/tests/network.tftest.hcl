@@ -52,3 +52,16 @@ run "refuses_a_range_with_host_bits" {
 
   expect_failures = [var.vpc_cidr]
 }
+
+run "the_role_has_its_ceiling" {
+  command = plan
+
+  variables {
+    permissions_boundary_arn = "arn:aws:iam::111111111111:policy/artex-boundary"
+  }
+
+  assert {
+    condition     = aws_iam_role.flow_logs.permissions_boundary == var.permissions_boundary_arn
+    error_message = "A role without the ceiling could give GitHub Actions the whole account."
+  }
+}

@@ -26,6 +26,8 @@ the deployment:
 
 Git ignores `backend.tf`, `*.tfbackend`, and `*.tfvars`.
 
+[GitHub Actions](github-actions.md) needs none of this: it has its own bucket, with the same keys.
+
 ## Move between environments
 
 ```bash

@@ -58,8 +58,20 @@ variable "admin_role_arns" {
   default     = []
 }
 
+variable "viewer_role_arns" {
+  description = "IAM roles that read everything in the cluster, its secrets too, and change nothing. GitHub Actions plans with one: see docs/github-actions.md."
+  type        = set(string)
+  default     = []
+}
+
 variable "node_instance_type" {
   description = "Size of the node: x86_64. Each running task can use up to 2 vCPU and 2 GiB on top of the panel and the database."
   type        = string
   default     = "t3.xlarge"
+}
+
+variable "permissions_boundary_arn" {
+  description = "Policy that limits what the role of the flow logs can do, whatever its own policies say. GitHub Actions needs it: see docs/github-actions.md."
+  type        = string
+  default     = null
 }

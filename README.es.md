@@ -44,6 +44,8 @@ necesita el motor de Docker o la API de Kubernetes. Los detalles están en
 - **Una prueba no puede llegar a las credenciales de la cuenta de nube.**
 - **Ningún secreto en el estado de Terraform.** La clave de API del LLM se introduce en la consola
   de ARTEX.
+- **Ninguna clave de acceso.** Las personas entran en AWS con su propio inicio de sesión, y GitHub
+  Actions con OIDC.
 - **Versiones fijas**: ARTEX se obtiene de un commit y sus imágenes de una versión completa.
 - **Un registro que no depende de ARTEX**: los flow logs de la VPC, guardados 90 días.
 
@@ -52,10 +54,11 @@ necesita el motor de Docker o la API de Kubernetes. Los detalles están en
 Necesitas [Terraform](https://developer.hashicorp.com/terraform/install) 1.12 o posterior, la
 [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) con su
 [plugin de Session Manager](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html),
-una cuenta de AWS y una clave de API de un proveedor de LLM.
+una cuenta de AWS y una clave de API de un proveedor de LLM. Entra en AWS con `aws sso login`, y no
+con una clave de acceso.
 
 ```bash
-git clone <este repositorio>
+git clone https://github.com/tenondecrpc/artex-terraform.git
 cd artex-terraform/aws/deployments/ec2
 cp terraform.tfvars.example terraform.tfvars   # indica la cuenta, la región y el entorno
 terraform init
@@ -64,6 +67,9 @@ terraform apply
 
 [La guía de ese despliegue](aws/deployments/ec2) (en inglés) sigue desde ahí: el primer acceso, las
 actualizaciones, las copias de seguridad y cómo eliminarlo todo.
+
+Para desplegarlo desde GitHub, y aprobar cada cambio con un botón, consulta
+[Deploy from GitHub Actions, without access keys](docs/github-actions.md) (en inglés).
 
 ## Antes de la primera prueba
 

@@ -7,7 +7,8 @@ There are two parts, each with its own state: [`cluster`](cluster) and [`app`](a
 
 ## Deploy
 
-You need Terraform 1.12 or later, git, the AWS CLI, and `kubectl`.
+From GitHub, with nothing installed, see [the guide of GitHub Actions](../../../docs/github-actions.md).
+From your computer, you need Terraform 1.12 or later, git, the AWS CLI, and `kubectl`.
 
 1. The cluster, which takes about 15 minutes:
 

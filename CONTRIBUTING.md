@@ -26,14 +26,18 @@ applied the change to a real account, say so in the pull request.
 - **What must always hold is not an option.** No inbound access, encryption, and the isolation of the
   tasks are fixed in the modules and covered by a test.
 - **No secret goes through Terraform**, unless it is ephemeral and write-only.
+- **No access key of any cloud, anywhere.** GitHub enters with OIDC, and people with their own
+  sign-in. `check.sh` refuses the keys, any secret of GitHub that is not there only to be hidden in
+  the logs, and a workflow that enters a cloud without a person who starts it.
 - **Versions are fixed**: ARTEX by commit, the actions of GitHub by commit, and the providers by the
   lock file of each deployment.
 - **A finding of Trivy is fixed.** If it does not apply, `#trivy:ignore:<ID>` goes with a comment that
   says why.
 - **Do not copy code of ARTEX here.** Its license is AGPL-3.0, and the one of this repository is
   Apache 2.0.
-- **Never commit** account IDs, addresses, domains, or findings of a real company. Examples use
-  `111111111111`, `203.0.113.0/24`, and `example.com`.
+- **Never commit** account IDs, emails, addresses, domains, or findings of a real company. Examples
+  use `111111111111`, `203.0.113.0/24`, and `example.com`. `check.sh` refuses any other email or
+  account ID, but it cannot know the rest.
 - The code and the documentation are in English. A change to `README.md` goes to `README.es.md` too.
 
 ## Add a cloud
@@ -41,3 +45,7 @@ applied the change to a real account, say so in the pull request.
 Follow the structure of `aws/`, and keep what the main README promises under "What every deployment
 guarantees". Read [docs/architecture.md](docs/architecture.md) first: it says what ARTEX needs from
 where it runs.
+
+To deploy it from GitHub, do as `aws/bootstrap/github.yaml`: OIDC, with Workload Identity Federation in
+Google Cloud or federated credentials in Azure; trust in one repository and its `main` branch; one
+identity that reads, to plan, and another to apply, which only the environment with the approval gets.

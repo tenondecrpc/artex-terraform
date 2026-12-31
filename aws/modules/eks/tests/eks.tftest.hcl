@@ -43,6 +43,19 @@ run "the_api_is_not_open" {
   }
 }
 
+run "a_viewer_changes_nothing" {
+  command = plan
+
+  variables {
+    viewer_role_arns = ["arn:aws:iam::111111111111:role/viewer"]
+  }
+
+  assert {
+    condition     = [for viewer in aws_eks_access_policy_association.viewer : viewer.policy_arn] == ["arn:aws:eks::aws:cluster-access-policy/AmazonEKSAdminViewPolicy"]
+    error_message = "A viewer must only read."
+  }
+}
+
 run "refuses_the_whole_internet" {
   command = plan
 

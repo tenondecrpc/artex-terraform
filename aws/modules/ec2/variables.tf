@@ -61,3 +61,9 @@ variable "artex_release" {
     error_message = "artex_release.commit must be a full commit hash of 40 characters."
   }
 }
+
+variable "permissions_boundary_arn" {
+  description = "Policy that limits what the role of the instance can do, whatever its own policies say. GitHub Actions needs it: see docs/github-actions.md."
+  type        = string
+  default     = null
+}

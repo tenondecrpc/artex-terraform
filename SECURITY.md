@@ -40,6 +40,10 @@ task, and into misusing what that task knows. So:
   that can include sessions and personal data. Delete them when you no longer need them. ARTEX
   records that traffic by default and keeps it forever, until you set a retention in **System →
   Settings**.
+- **GitHub Actions, if you deploy with it.** Nothing is applied without your approval, but whoever
+  writes to `main` decides what you approve, and the runs are public:
+  [what anybody can see](docs/github-actions.md#what-anybody-can-see) and
+  [what GitHub can do](docs/github-actions.md#what-github-can-do-in-your-account).
 - **The runner on EC2.** It uses the Docker socket, which is the same as being root in that instance.
   That is why the instance is only for ARTEX, and its role gives no access to the account.
 - **Docker on EC2.** Ubuntu updates itself, but not Docker, which comes from its own repository. An

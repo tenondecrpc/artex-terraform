@@ -53,9 +53,61 @@ run() {
   "$@" >"$logs/$name.log" 2>&1 || touch "$logs/$name.failed"
 }
 
+# A workflow can enter a cloud, so all of them follow these rules.
+check_access() {
+  local file broken=0
+  # refuse <why> <options of grep>: prints the lines that break a rule, if any.
+  refuse() {
+    if git grep --untracked -nIE "${@:2}"; then
+      echo "  ^ $1"
+      broken=1
+    fi
+  }
+  # These give no access: they are secrets so that GitHub hides them in public logs.
+  if git grep --untracked -nIw -e secrets -- .github/workflows |
+    sed -E "s/secrets\.(AWS_ACCOUNT_ID|STATE_BUCKET) //g; s/secrets\[format\('TFVARS_\{0\}', inputs\.environment\)\]//g" |
+    grep -w secrets; then
+    echo "  ^ GitHub stores nothing that gives access: it enters a cloud with OIDC"
+    broken=1
+  fi
+  refuse "No fixed key of any cloud: GitHub enters with OIDC, and people with their own sign-in" -i \
+    -e 'aws[-_](access[-_]key|secret|session[-_]token)|credentials[-_]json|google[-_]credentials|client[-_]secret|creds:' \
+    -e 'aws_iam_(user|access_key)|google_service_account_key|azuread_(application|service_principal)_password' \
+    -- .github/workflows '*.tf' aws/bootstrap
+  if git grep --untracked -nE 'uses:' -- .github/workflows | grep -vE '@[0-9a-f]{40}( |$)'; then
+    echo "  ^ Fix it to a commit: a tag can be moved to other code"
+    broken=1
+  fi
+  for file in .github/workflows/*; do
+    # What is not in the block of a job reaches all of them.
+    if [ "$(awk '/^permissions:/ { on = 1; print; next } on && /^[^ ]/ { exit } on && NF' "$file")" != $'permissions:\n  contents: read' ]; then
+      echo "$file: the workflow only gets contents: read, and id-token goes in the job that enters the cloud"
+      broken=1
+    fi
+    if grep -q 'id-token: write' "$file" &&
+      [ "$(awk '/^on:/ { on = 1; next } on && /^[^ ]/ { exit } on && /^  [a-z_]+:/ { print $1 }' "$file")" != workflow_dispatch: ]; then
+      echo "$file: what enters a cloud is started by hand, and by nothing else"
+      broken=1
+    fi
+  done
+  # AWS trusts the workflow by its name.
+  grep -qx "name: $(sed -n 's/.*githubusercontent.com:workflow": //p' aws/bootstrap/github.yaml | sort -u)" .github/workflows/deploy.yml || {
+    echo "The name of deploy.yml is not the one that aws/bootstrap/github.yaml trusts"
+    broken=1
+  }
+  # What changes AWS waits for an approval, in the environment that AWS trusts.
+  [ "$(sed -nE 's/^    environment: ([a-z]+).*/\1/p' .github/workflows/deploy.yml)" = "$(sed -nE 's/.*:environment:([a-z]+)" .*/\1/p' aws/bootstrap/github.yaml)" ] || {
+    echo "The environment of deploy.yml is not the one that aws/bootstrap/github.yaml trusts"
+    broken=1
+  }
+  return "$broken"
+}
+
 run fmt terraform fmt -check -recursive -diff &
 run shellcheck shellcheck scripts/*.sh aws/modules/ec2/files/*.sh &
-run secrets gitleaks dir --no-banner --redact . &
+run access check_access &
+run secrets gitleaks dir --no-banner --redact --verbose . &
+run secrets-in-history gitleaks git --no-banner --redact --verbose . &
 run tflint tflint --recursive --config="$PWD/.tflint.hcl" &
 run trivy trivy config --quiet --exit-code 1 --severity HIGH,CRITICAL --skip-dirs '**/.terraform' . &
 for directory in $modules $deployments; do

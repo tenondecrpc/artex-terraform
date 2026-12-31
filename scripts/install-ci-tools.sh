@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Installs the tools of check.sh on Linux x86_64, for CI. The versions are fixed,
-# and every download is checked against the checksums of its release.
+# Installs the tools of check.sh on Linux x86_64, for CI: all of them, or only the
+# first one with "terraform". The versions are fixed, and every download is checked
+# against the checksums of its release.
 set -euo pipefail
 
 terraform_version=1.17.3
@@ -22,6 +23,11 @@ github=https://github.com
 
 fetch "https://releases.hashicorp.com/terraform/$terraform_version" \
   "terraform_${terraform_version}_linux_amd64.zip" "terraform_${terraform_version}_SHA256SUMS"
+if [ "${1:-}" = terraform ]; then
+  unzip -qo terraform_*.zip
+  install -m 0755 terraform /usr/local/bin/
+  exit
+fi
 fetch "$github/terraform-linters/tflint/releases/download/v$tflint_version" tflint_linux_amd64.zip checksums.txt
 fetch "$github/aquasecurity/trivy/releases/download/v$trivy_version" \
   "trivy_${trivy_version}_Linux-64bit.tar.gz" "trivy_${trivy_version}_checksums.txt"

@@ -24,3 +24,9 @@ variable "flow_log_retention_days" {
   type        = number
   default     = 90
 }
+
+variable "permissions_boundary_arn" {
+  description = "Policy that limits what the role of the flow logs can do, whatever its own policies say. GitHub Actions needs it: see docs/github-actions.md."
+  type        = string
+  default     = null
+}

@@ -43,6 +43,7 @@ details.
   recognizes the traffic.
 - **A test cannot reach the credentials of the cloud account.**
 - **No secret in the Terraform state.** The API key of the LLM is entered in the console of ARTEX.
+- **No access key.** People enter AWS with their own sign-in, and GitHub Actions with OIDC.
 - **Fixed versions**: ARTEX comes from a commit, and its images from a full version.
 - **A record that does not depend on ARTEX**: VPC flow logs, kept for 90 days.
 
@@ -51,10 +52,11 @@ details.
 You need [Terraform](https://developer.hashicorp.com/terraform/install) 1.12 or later, the
 [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) with its
 [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html),
-an AWS account, and an API key of an LLM provider.
+an AWS account, and an API key of an LLM provider. Sign in to AWS with `aws sso login`, and not with
+an access key.
 
 ```bash
-git clone <this repository>
+git clone https://github.com/tenondecrpc/artex-terraform.git
 cd artex-terraform/aws/deployments/ec2
 cp terraform.tfvars.example terraform.tfvars   # set the account, the Region, and the environment
 terraform init
@@ -63,6 +65,9 @@ terraform apply
 
 [The guide of that deployment](aws/deployments/ec2) continues from there: the first login, upgrades,
 backups, and how to remove everything.
+
+To deploy it from GitHub, and approve each change with a button, see
+[Deploy from GitHub Actions, without access keys](docs/github-actions.md).
 
 ## Before the first test
 
@@ -89,6 +94,7 @@ variables, and its own state: see [docs/environments.md](docs/environments.md).
 ## More
 
 - [Architecture and decisions](docs/architecture.md)
+- [Deploy from GitHub Actions](docs/github-actions.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security](SECURITY.md)
 

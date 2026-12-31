@@ -1,6 +1,27 @@
 [extend]
 useDefault = true
 
+# Data of a real company or person, which never goes into git. Examples use
+# example.com, and accounts of one repeated digit.
+[[rules]]
+id = "email"
+description = "An email address that is not of example.com"
+regex = '''(?i)[a-z0-9][a-z0-9._%+-]*@(?:[a-z0-9-]+\.)+[a-z]{2,}'''
+
+[[rules.allowlists]]
+regexTarget = "match"
+regexes = ['''(?i)@(?:[a-z0-9-]+\.)*example\.(?:com|net|org)$''', '''^git@github\.com$''']
+
+[[rules]]
+id = "aws-account-id"
+description = "The ID of an AWS account that is not made up"
+regex = '''(?:^|[^0-9A-Za-z])([0-9]{12}|[0-9]{4}-[0-9]{4}-[0-9]{4})(?:[^0-9A-Za-z]|$)'''
+secretGroup = 1
+
+[[rules.allowlists]]
+regexTarget = "secret"
+regexes = ['''^(?:0+|1+|2+|3+|4+|5+|6+|7+|8+|9+)$''']
+
 [[allowlists]]
 description = "What terraform init downloads"
 paths = ['''\.terraform/''', '''\.terraform-plugin-cache/''']

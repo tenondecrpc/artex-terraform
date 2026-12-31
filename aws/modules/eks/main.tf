@@ -22,12 +22,6 @@ resource "aws_iam_role_policy_attachment" "cluster" {
   policy_arn = "${local.policy_arn_prefix}/AmazonEKSClusterPolicy"
 }
 
-resource "aws_kms_key" "secrets" {
-  description             = "Secrets of the ${var.name_prefix} cluster"
-  enable_key_rotation     = true
-  deletion_window_in_days = 7
-}
-
 # Created here so that the logs have an end date: EKS would keep them forever.
 resource "aws_cloudwatch_log_group" "cluster" {
   name              = "/aws/eks/${var.name_prefix}/cluster"
@@ -35,8 +29,9 @@ resource "aws_cloudwatch_log_group" "cluster" {
 }
 
 # The API is public so that people can work without a VPN, but only from
-# admin_cidrs, which cannot be the whole internet, and with an IAM identity.
-#trivy:ignore:AVD-AWS-0040
+# admin_cidrs, which cannot be the whole internet, and with an IAM identity. EKS
+# encrypts everything that the API stores, with a key of AWS that has no charge.
+#trivy:ignore:AVD-AWS-0040 trivy:ignore:AVD-AWS-0039
 resource "aws_eks_cluster" "this" {
   name     = var.name_prefix
   role_arn = aws_iam_role.cluster.arn
@@ -50,14 +45,6 @@ resource "aws_eks_cluster" "this" {
   access_config {
     authentication_mode                         = "API"
     bootstrap_cluster_creator_admin_permissions = true
-  }
-
-  encryption_config {
-    resources = ["secrets"]
-
-    provider {
-      key_arn = aws_kms_key.secrets.arn
-    }
   }
 
   # At the end of the standard support EKS upgrades the cluster, instead of
@@ -92,6 +79,25 @@ resource "aws_eks_access_policy_association" "admin" {
   cluster_name  = aws_eks_cluster.this.name
   principal_arn = aws_eks_access_entry.admin[each.value].principal_arn
   policy_arn    = "arn:${data.aws_partition.current.partition}:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy"
+
+  access_scope {
+    type = "cluster"
+  }
+}
+
+resource "aws_eks_access_entry" "viewer" {
+  for_each = var.viewer_role_arns
+
+  cluster_name  = aws_eks_cluster.this.name
+  principal_arn = each.value
+}
+
+resource "aws_eks_access_policy_association" "viewer" {
+  for_each = var.viewer_role_arns
+
+  cluster_name  = aws_eks_cluster.this.name
+  principal_arn = aws_eks_access_entry.viewer[each.value].principal_arn
+  policy_arn    = "arn:${data.aws_partition.current.partition}:eks::aws:cluster-access-policy/AmazonEKSAdminViewPolicy"
 
   access_scope {
     type = "cluster"

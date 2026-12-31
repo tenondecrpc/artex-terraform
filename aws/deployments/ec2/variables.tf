@@ -70,3 +70,9 @@ variable "artex_release" {
     commit  = "13afe834033e8f46014b60936cf97fd27581476d"
   }
 }
+
+variable "permissions_boundary_arn" {
+  description = "Policy that limits what the roles of this deployment can do, whatever their own policies say. GitHub Actions needs it: see docs/github-actions.md."
+  type        = string
+  default     = null
+}

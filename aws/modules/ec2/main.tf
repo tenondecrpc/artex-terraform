@@ -43,7 +43,8 @@ resource "aws_eip" "this" {
 }
 
 resource "aws_iam_role" "this" {
-  name = "${var.name_prefix}-instance-role"
+  name                 = "${var.name_prefix}-instance-role"
+  permissions_boundary = var.permissions_boundary_arn
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"

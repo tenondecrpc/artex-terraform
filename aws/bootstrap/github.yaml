@@ -1,0 +1,448 @@
+# What lets GitHub Actions deploy ARTEX, on EC2 or on EKS, without any access key: the
+# identity provider of GitHub, two roles, and the bucket of the Terraform state.
+# Somebody who administers the account creates it once: see docs/github-actions.md.
+#
+# CloudFormation, because Terraform would need the bucket that this creates, and
+# because the console of AWS can create it with nothing installed.
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Lets GitHub Actions deploy ARTEX, on EC2 or on EKS, without access keys
+
+Parameters:
+  GitHubRepository:
+    Type: String
+    AllowedPattern: ^[\w.-]+@\d+/[\w.-]+@\d+$
+    ConstraintDescription: It looks like owner@1234567/name@7654321
+    Description: Your repository, with its IDs, such as owner@1234567/name@7654321
+  GitHubAdmins:
+    Type: CommaDelimitedList
+    AllowedPattern: ^\d+$
+    ConstraintDescription: IDs of users, which are numbers, with commas between them
+    Description: IDs of the GitHub users who may start a deployment, with commas between them
+  GitHubProvider:
+    Type: String
+    Default: create
+    AllowedValues: [create, existing]
+    Description: existing, if the account has the identity provider of GitHub already
+
+Conditions:
+  CreatesProvider:
+    Fn::Equals: [{ Ref: GitHubProvider }, create]
+
+Resources:
+  # The key is the one that AWS manages for S3, which has no monthly charge. The state
+  # holds no secret.
+  #trivy:ignore:AWS-0132
+  State:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      # The namespace of the account: nobody else can take the name.
+      BucketName: { Fn::Sub: "artex-terraform-state-${AWS::AccountId}-${AWS::Region}-an" }
+      BucketNamespace: account-regional
+      VersioningConfiguration: { Status: Enabled }
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-plans
+            Status: Enabled
+            Prefix: plans/
+            ExpirationInDays: 7
+            NoncurrentVersionExpiration: { NoncurrentDays: 1 }
+
+  StatePolicy:
+    Type: AWS::S3::BucketPolicy
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      Bucket: { Ref: State }
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource:
+              - { Fn::GetAtt: [State, Arn] }
+              - { Fn::Sub: "${State.Arn}/*" }
+            Condition: { Bool: { "aws:SecureTransport": "false" } }
+
+  # AWS checks the tokens of GitHub against its own trust store: no thumbprint.
+  Provider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreatesProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  # The most that the role of the instance and the one of the flow logs can do, whatever
+  # their policies say. The deploy role writes a policy only under this ceiling, so it
+  # cannot make itself an administrator. It is what Session Manager needs, without its
+  # access to the parameters of the account, and what the flow logs need.
+  Boundary:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: artex-boundary
+      Description: Ceiling of the roles that GitHub Actions creates for ARTEX
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: SessionManager
+            Effect: Allow
+            Action:
+              - ec2messages:AcknowledgeMessage
+              - ec2messages:DeleteMessage
+              - ec2messages:FailMessage
+              - ec2messages:GetEndpoint
+              - ec2messages:GetMessages
+              - ec2messages:SendReply
+              - ssm:DescribeAssociation
+              - ssm:DescribeDocument
+              - ssm:GetDeployablePatchSnapshotForInstance
+              - ssm:GetDocument
+              - ssm:GetManifest
+              - ssm:ListAssociations
+              - ssm:ListInstanceAssociations
+              - ssm:PutComplianceItems
+              - ssm:PutConfigurePackageResult
+              - ssm:PutInventory
+              - ssm:UpdateAssociationStatus
+              - ssm:UpdateInstanceAssociationStatus
+              - ssm:UpdateInstanceInformation
+              - ssmmessages:CreateControlChannel
+              - ssmmessages:CreateDataChannel
+              - ssmmessages:OpenControlChannel
+              - ssmmessages:OpenDataChannel
+            Resource: "*"
+          - Sid: FlowLogs
+            Effect: Allow
+            Action: [logs:CreateLogStream, logs:DescribeLogStreams, logs:PutLogEvents]
+            Resource: { Fn::Sub: "arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/artex-*/vpc-flow-logs:*" }
+
+  # What a plan reads. Both roles have it.
+  ReadPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: artex-github-read-policy
+      Description: What GitHub Actions reads to plan ARTEX
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: FindStateAndPlans
+            Effect: Allow
+            Action: s3:ListBucket
+            Resource: { Fn::GetAtt: [State, Arn] }
+          - Sid: ReadState
+            Effect: Allow
+            Action: s3:GetObject
+            Resource: { Fn::Sub: "${State.Arn}/artex/*" }
+          - Sid: SavePlans
+            Effect: Allow
+            Action: s3:PutObject
+            Resource: { Fn::Sub: "${State.Arn}/plans/*" }
+          - Sid: ReadNetworkAndInstances
+            Effect: Allow
+            Action: [ec2:Describe*, logs:DescribeLogGroups]
+            Resource: "*"
+          - Sid: ReadUbuntuImage
+            Effect: Allow
+            Action: ssm:GetParameter
+            Resource: { Fn::Sub: "arn:${AWS::Partition}:ssm:${AWS::Region}::parameter/aws/service/canonical/*" }
+          - Sid: ReadLogTags
+            Effect: Allow
+            Action: logs:ListTagsForResource
+            Resource:
+              - { Fn::Sub: "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/artex-*" }
+              - { Fn::Sub: "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/eks/artex-*" }
+          # The cluster, its nodes, its add-ons, and who enters it.
+          - Sid: ReadCluster
+            Effect: Allow
+            Action: [eks:Describe*, eks:List*]
+            Resource: { Fn::Sub: "arn:${AWS::Partition}:eks:${AWS::Region}:${AWS::AccountId}:*/artex-*" }
+          - Sid: ReadRoles
+            Effect: Allow
+            Action:
+              - iam:GetInstanceProfile
+              - iam:GetRole
+              - iam:GetRolePolicy
+              - iam:ListAttachedRolePolicies
+              - iam:ListInstanceProfilesForRole
+              - iam:ListRolePolicies
+            Resource:
+              - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*" }
+              - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:instance-profile/artex-*" }
+
+  PlanRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: artex-github-plan-role
+      Description: Lets GitHub Actions plan ARTEX. It only opens the API of a cluster to itself
+      ManagedPolicyArns: [{ Ref: ReadPolicy }]
+      Policies:
+        # To plan what is inside a cluster, whose API answers only to a list of addresses.
+        # Being on the list is not enough to enter: Terraform lets this role in, to read.
+        - PolicyName: artex-github-plan-policy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: OpenClusterToThisMachine
+                Effect: Allow
+                Action: eks:UpdateClusterConfig
+                Resource: { Fn::Sub: "arn:${AWS::Partition}:eks:${AWS::Region}:${AWS::AccountId}:cluster/artex-*" }
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated:
+                Fn::If:
+                  - CreatesProvider
+                  - { Ref: Provider }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com" }
+            Action: sts:AssumeRoleWithWebIdentity
+            # The repository, its branch, the workflow, and the person. Writing to the
+            # repository is not enough to use this role.
+            Condition:
+              StringEquals:
+                "token.actions.githubusercontent.com:aud": sts.amazonaws.com
+                "token.actions.githubusercontent.com:sub": { Fn::Sub: "repo:${GitHubRepository}:ref:refs/heads/main" }
+                "token.actions.githubusercontent.com:actor_id": { Ref: GitHubAdmins }
+                "token.actions.githubusercontent.com:workflow": Deploy
+
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: artex-github-deploy-role
+      Description: Lets GitHub Actions apply a plan of ARTEX that somebody approved
+      ManagedPolicyArns: [{ Ref: ReadPolicy }]
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated:
+                Fn::If:
+                  - CreatesProvider
+                  - { Ref: Provider }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com" }
+            Action: sts:AssumeRoleWithWebIdentity
+            # The same, and only in the environment "aws" of GitHub: a job enters it when
+            # one of its reviewers approves the plan.
+            Condition:
+              StringEquals:
+                "token.actions.githubusercontent.com:aud": sts.amazonaws.com
+                "token.actions.githubusercontent.com:sub": { Fn::Sub: "repo:${GitHubRepository}:environment:aws" }
+                "token.actions.githubusercontent.com:ref": refs/heads/main
+                "token.actions.githubusercontent.com:actor_id": { Ref: GitHubAdmins }
+                "token.actions.githubusercontent.com:workflow": Deploy
+      Policies:
+        - PolicyName: artex-github-deploy-policy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: WriteState
+                Effect: Allow
+                Action: s3:PutObject
+                Resource: { Fn::Sub: "${State.Arn}/artex/*.tfstate" }
+              - Sid: LockState
+                Effect: Allow
+                Action: [s3:DeleteObject, s3:PutObject]
+                Resource: { Fn::Sub: "${State.Arn}/artex/*.tflock" }
+              - Sid: UsePlans
+                Effect: Allow
+                Action: [s3:DeleteObject, s3:GetObject]
+                Resource: { Fn::Sub: "${State.Arn}/plans/*" }
+              # Without ec2:AuthorizeSecurityGroupIngress: GitHub cannot open the
+              # instance to anybody.
+              - Sid: CreateNetworkAndInstance
+                Effect: Allow
+                Action:
+                  - ec2:AllocateAddress
+                  - ec2:AuthorizeSecurityGroupEgress
+                  - ec2:CreateFlowLogs
+                  - ec2:CreateInternetGateway
+                  - ec2:CreateLaunchTemplate
+                  - ec2:CreateNatGateway
+                  - ec2:CreateNetworkInterface
+                  - ec2:CreateRouteTable
+                  - ec2:CreateSecurityGroup
+                  - ec2:CreateSnapshot
+                  - ec2:CreateSubnet
+                  - ec2:CreateVolume
+                  - ec2:CreateVpc
+                  # Of an instance that is gone, whose tags may be gone too.
+                  - ec2:DetachNetworkInterface
+                  - ec2:RevokeSecurityGroupEgress
+                  - ec2:RevokeSecurityGroupIngress
+                  - ec2:RunInstances
+                Resource: "*"
+                Condition: { StringEquals: { "aws:RequestedRegion": { Ref: "AWS::Region" } } }
+              # Only what has the tag that Terraform puts on everything it creates.
+              - Sid: ChangeAndDeleteWhatIsOurs
+                Effect: Allow
+                Action:
+                  - ec2:AssociateAddress
+                  - ec2:AssociateRouteTable
+                  - ec2:AttachInternetGateway
+                  - ec2:AttachVolume
+                  - ec2:CreateLaunchTemplateVersion
+                  - ec2:CreateRoute
+                  - ec2:DeleteFlowLogs
+                  - ec2:DeleteInternetGateway
+                  - ec2:DeleteLaunchTemplate
+                  - ec2:DeleteNatGateway
+                  - ec2:DeleteNetworkInterface
+                  - ec2:DeleteRoute
+                  - ec2:DeleteRouteTable
+                  - ec2:DeleteSecurityGroup
+                  - ec2:DeleteSubnet
+                  - ec2:DeleteVolume
+                  - ec2:DeleteVpc
+                  - ec2:DetachInternetGateway
+                  - ec2:DetachVolume
+                  - ec2:DisassociateAddress
+                  - ec2:DisassociateRouteTable
+                  - ec2:ModifyInstanceAttribute
+                  - ec2:ModifyInstanceMetadataOptions
+                  - ec2:ModifyLaunchTemplate
+                  - ec2:ModifyNetworkInterfaceAttribute
+                  - ec2:ModifyVolume
+                  - ec2:ModifyVpcAttribute
+                  - ec2:ReleaseAddress
+                  - ec2:ReplaceRoute
+                  - ec2:StartInstances
+                  - ec2:StopInstances
+                  - ec2:TerminateInstances
+                Resource: "*"
+                Condition: { StringEquals: { "aws:ResourceTag/project": artex } }
+              - Sid: TagWhatItCreates
+                Effect: Allow
+                Action: ec2:CreateTags
+                Resource: "*"
+                Condition: { "Null": { "ec2:CreateAction": "false" } }
+              - Sid: ChangeTagsOfWhatIsOurs
+                Effect: Allow
+                Action: [ec2:CreateTags, ec2:DeleteTags]
+                Resource: "*"
+                Condition: { StringEquals: { "aws:ResourceTag/project": artex } }
+              # The default group of the VPC, which AWS creates without tags.
+              - Sid: TagDefaultSecurityGroup
+                Effect: Allow
+                Action: ec2:CreateTags
+                Resource: { Fn::Sub: "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:security-group/*" }
+                Condition: { StringEquals: { "aws:RequestTag/project": artex } }
+              - Sid: WriteLogGroups
+                Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:DeleteLogGroup
+                  - logs:PutRetentionPolicy
+                  - logs:TagResource
+                  - logs:UntagResource
+                Resource:
+                  - { Fn::Sub: "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/artex-*" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/eks/artex-*" }
+              - Sid: WriteCluster
+                Effect: Allow
+                Action: eks:*
+                Resource: { Fn::Sub: "arn:${AWS::Partition}:eks:${AWS::Region}:${AWS::AccountId}:*/artex-*" }
+              # The roles of the instance and of the flow logs, always with the ceiling.
+              - Sid: GiveRolesPermissionsUnderTheCeiling
+                Effect: Allow
+                Action:
+                  - iam:CreateRole
+                  - iam:DeleteRolePolicy
+                  - iam:DetachRolePolicy
+                  - iam:PutRolePermissionsBoundary
+                  - iam:PutRolePolicy
+                Resource:
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-flow-logs-role" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-instance-role" }
+                Condition: { StringEquals: { "iam:PermissionsBoundary": { Ref: Boundary } } }
+              - Sid: AttachSessionManager
+                Effect: Allow
+                Action: iam:AttachRolePolicy
+                Resource:
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-flow-logs-role" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-instance-role" }
+                Condition:
+                  StringEquals: { "iam:PermissionsBoundary": { Ref: Boundary } }
+                  ArnEquals: { "iam:PolicyARN": { Fn::Sub: "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore" } }
+              # The roles of the cluster: no policy of its own, and only these ones of AWS.
+              - Sid: CreateRolesOfTheCluster
+                Effect: Allow
+                Action: iam:CreateRole
+                Resource:
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-cluster-role" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-ebs-csi-role" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-node-role" }
+              - Sid: AttachPoliciesOfTheCluster
+                Effect: Allow
+                Action: [iam:AttachRolePolicy, iam:DetachRolePolicy]
+                Resource:
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-cluster-role" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-ebs-csi-role" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-node-role" }
+                Condition:
+                  ArnEquals:
+                    "iam:PolicyARN":
+                      - { Fn::Sub: "arn:${AWS::Partition}:iam::aws:policy/AmazonEC2ContainerRegistryPullOnly" }
+                      - { Fn::Sub: "arn:${AWS::Partition}:iam::aws:policy/AmazonEKSClusterPolicy" }
+                      - { Fn::Sub: "arn:${AWS::Partition}:iam::aws:policy/AmazonEKSWorkerNodePolicy" }
+                      - { Fn::Sub: "arn:${AWS::Partition}:iam::aws:policy/AmazonEKS_CNI_Policy" }
+                      - { Fn::Sub: "arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonEBSCSIDriverPolicy" }
+              # The ones that AWS makes for its own services, the first time.
+              - Sid: CreateServiceRoles
+                Effect: Allow
+                Action: [iam:CreateServiceLinkedRole, iam:GetRole]
+                Resource: { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-service-role/*" }
+              - Sid: ChangeRoles
+                Effect: Allow
+                Action: [iam:DeleteRole, iam:TagRole, iam:UntagRole, iam:UpdateAssumeRolePolicy, iam:UpdateRole]
+                Resource:
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-cluster-role" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-ebs-csi-role" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-flow-logs-role" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-instance-role" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-node-role" }
+              - Sid: PassRoles
+                Effect: Allow
+                Action: iam:PassRole
+                Resource:
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-cluster-role" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-ebs-csi-role" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-flow-logs-role" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-instance-role" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-node-role" }
+                Condition: { StringEquals: { "iam:PassedToService": [ec2.amazonaws.com, eks.amazonaws.com, pods.eks.amazonaws.com, vpc-flow-logs.amazonaws.com] } }
+              - Sid: WriteInstanceProfile
+                Effect: Allow
+                Action:
+                  - iam:AddRoleToInstanceProfile
+                  - iam:CreateInstanceProfile
+                  - iam:DeleteInstanceProfile
+                  - iam:RemoveRoleFromInstanceProfile
+                  - iam:TagInstanceProfile
+                  - iam:UntagInstanceProfile
+                Resource: { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:instance-profile/artex-*" }
+
+# What the repository in GitHub needs. The two secrets give no access: they are secrets so
+# that GitHub hides the account in the logs, which anybody can read in a public repository.
+Outputs:
+  AccountId:
+    Description: Secret AWS_ACCOUNT_ID
+    Value: { Ref: AWS::AccountId }
+  Region:
+    Description: Variable AWS_REGION
+    Value: { Ref: AWS::Region }
+  StateBucket:
+    Description: Secret STATE_BUCKET
+    Value: { Ref: State }

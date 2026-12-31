@@ -35,3 +35,17 @@ run "refuses_a_wrong_account" {
 
   expect_failures = [var.aws_account_id]
 }
+
+run "github_cannot_open_the_instance_or_make_keys" {
+  command = plan
+
+  assert {
+    condition     = !can(regex("AuthorizeSecurityGroupIngress$|iam:Create(User|AccessKey)|Action: \"?[*]", replace(file("${path.module}/../../bootstrap/github.yaml"), "/#.*/", "")))
+    error_message = "aws/bootstrap/github.yaml gives GitHub Actions more than it needs."
+  }
+
+  assert {
+    condition     = strcontains(split("  DeployRole:", file("${path.module}/../../bootstrap/github.yaml"))[1], ":sub\": { Fn::Sub: \"repo:$${GitHubRepository}:environment:aws\" }")
+    error_message = "The role that changes AWS must need an approval in GitHub."
+  }
+}

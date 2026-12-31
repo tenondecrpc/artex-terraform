@@ -12,3 +12,8 @@ output "kubeconfig_command" {
   description = "Lets kubectl enter the cluster."
   value       = "aws eks update-kubeconfig --region ${var.region} --name ${module.cluster.cluster_name}"
 }
+
+output "admin_cidrs" {
+  description = "Addresses that may reach the API of the cluster. scripts/deploy.sh leaves only these when it ends."
+  value       = var.admin_cidrs
+}

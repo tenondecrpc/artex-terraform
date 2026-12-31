@@ -1,0 +1,119 @@
+# Deploy from GitHub Actions, without access keys
+
+GitHub can deploy everything that this repository has for AWS: [EC2](../aws/deployments/ec2), and the
+two parts of [EKS](../aws/deployments/eks). It enters AWS with OIDC: for each run, GitHub signs a token
+that says which repository, workflow, and person it is, and AWS exchanges it for credentials that last
+one hour. There is no access key to store, rotate, or lose.
+
+It is optional. Without this setup, GitHub only checks the code.
+
+| Workflow | Starts with | What it does | Access to AWS |
+| --- | --- | --- | --- |
+| `Check` | A pull request, or a push to `main` | `scripts/check.sh` | None |
+| `Deploy`, first part | By hand, on `main`, by the people you name | Plans, and shows the plan | `artex-github-plan-role`, which reads |
+| `Deploy`, second part | **Your approval of that plan** | Applies that same plan | `artex-github-deploy-role` |
+
+## Set it up
+
+You need to administer the AWS account. Use one that is only for ARTEX.
+
+1. **Have a public repository**: this one, or a fork. GitHub only has the approval button in public
+   repositories, or in private ones with its Enterprise plan. Without it, `Deploy` refuses to run.
+
+2. **Create the button.** In your repository, **Settings → Environments → New environment**, with the
+   name `aws`. Turn on **Required reviewers**, add yourself, and save. If nobody else reviews, leave
+   **Prevent self-review** off.
+
+3. **Start `Deploy` once**, in the **Actions** tab. It stops before it enters AWS, and its summary has
+   the two values that the next step asks for: your repository and your user, with their IDs. AWS
+   compares the IDs because a name can be given to somebody else.
+
+4. **Create the access in AWS**, in the Region where ARTEX will be. In the console, open
+   CloudFormation and create a stack named `artex-github` with
+   [`aws/bootstrap/github.yaml`](../aws/bootstrap/github.yaml). Or, in AWS CloudShell or after
+   `aws sso login`:
+
+   ```bash
+   aws cloudformation deploy --stack-name artex-github \
+     --template-file aws/bootstrap/github.yaml --capabilities CAPABILITY_NAMED_IAM \
+     --parameter-overrides GitHubRepository=<owner@ID/name@ID> GitHubAdmins=<ID>,<ID>
+   aws cloudformation describe-stacks --stack-name artex-github --query 'Stacks[0].Outputs' --output table
+   ```
+
+   If the account has the identity provider of GitHub already, add `GitHubProvider=existing`.
+
+5. **Copy the outputs of the stack** to **Settings → Secrets and variables → Actions**. The secrets
+   give no access to anything: they are secrets so that GitHub hides them in the logs.
+
+   | Name | Kind | Output |
+   | --- | --- | --- |
+   | `AWS_ACCOUNT_ID` | Secret | `AccountId` |
+   | `STATE_BUCKET` | Secret | `StateBucket` |
+   | `AWS_REGION` | Variable | `Region` |
+
+6. **For EKS, or to change a value** of `terraform.tfvars.example`, create one more secret for that
+   environment, such as `TFVARS_DEV`, with the same lines that `terraform.tfvars` would have. Leave out
+   the account, the Region, the environment, and `cluster_name`. Do not change `project_name`: the
+   permissions are for `artex`. EKS needs these two:
+
+   ```hcl
+   admin_cidrs     = ["203.0.113.10/32"]                                # your public address
+   admin_role_arns = ["arn:aws:iam::111111111111:role/platform-admin"]  # who enters, besides GitHub
+   ```
+
+   If you enter with `aws sso login`, this shows the ARN of your role:
+   `aws iam list-roles --path-prefix /aws-reserved/sso.amazonaws.com/ --query 'Roles[].Arn'`
+
+## Use it
+
+1. Start `Deploy` with the action `plan`, a deployment, and an environment, such as `dev`.
+2. Read the plan in the summary of the run. It says first what it destroys or replaces.
+3. In that same page, **Review deployments → Approve and deploy** applies that plan, and not a new
+   one. **Reject** leaves AWS as it is.
+
+A plan waits for a week. While it waits, the next run in that environment waits too, so reject what
+you will not apply. If there is nothing to change, nothing asks for your approval.
+
+For EKS, deploy `eks-cluster` first and `eks-app` after. To remove everything, use `plan-destroy`: in
+EKS, `eks-app` first. A plan that replaces what holds the data of ARTEX is refused, because every
+finding is there.
+
+To open the console of ARTEX, follow the first login of [EC2](../aws/deployments/ec2/README.md#first-login)
+or [EKS](../aws/deployments/eks/README.md#first-login) from your computer, after `aws sso login`. The
+commands that it asks for are in the summary of the run. The address that the targets see is hidden
+there, and this shows it:
+
+```bash
+aws s3 cp s3://<StateBucket>/artex/ec2/dev.tfstate - | jq -r .outputs.egress_ip.value
+```
+
+In EKS, it is in `artex/eks-cluster/dev.tfstate`.
+
+## What anybody can see
+
+The runs of a public repository are public. `Deploy` hides the account and every public address, and
+it keeps the plans in your bucket, not in GitHub. The rest can be read: that you run ARTEX, when you
+deploy it, its size, and the names and IDs of its resources. None of that opens a way in, but it does
+tell a company that somebody may be testing it. If you cannot show that, deploy from your computer.
+
+## What GitHub can do in your account
+
+- **It changes nothing in Terraform without your approval.** AWS gives the role that applies only to
+  a job in the environment `aws`. Whoever administers the repository can take the reviewers out of
+  that environment, so be careful with who does.
+- **It cannot open the instance of EC2.** It has no permission to add an inbound rule.
+- **It opens the API of the cluster to itself** while it plans or applies `eks-app`, because its
+  machine has another address each time, and it leaves only `admin_cidrs` at the end. This is the one
+  change that needs no approval. The API still asks for an IAM identity that the cluster knows.
+- **To plan `eks-app`, it reads everything in the cluster**, its secrets too.
+- **It cannot create users or access keys**, or make itself an administrator. The roles that it
+  creates have a ceiling, `artex-boundary`, that it cannot change, and the ones of a cluster only
+  take the policies of AWS that EKS needs.
+- **It only changes and deletes what has the tag `project = artex`**, or a name that starts with
+  `artex-`, except for the rules of security groups and the network interfaces that it can detach. It
+  cannot delete snapshots.
+- **It can create instances, networks, and clusters** in that Region. That is the worst that somebody
+  who takes it over can do outside ARTEX, and one more reason to use an account of its own.
+
+**Whoever writes to `main` decides what the next run does**, also when somebody else starts it. Give
+write access only to people who may deploy, and read what changed before you approve.

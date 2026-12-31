@@ -8,7 +8,7 @@ A cluster with one node, sized for ARTEX and nothing else.
   to run a task when they are not in effect.
 - The API of the cluster is reachable only from `admin_cidrs`, which cannot be the whole internet.
 - The pods cannot reach the credentials of the node: IMDSv2 with a single hop.
-- The Kubernetes secrets are encrypted with a KMS key of the account, and the disks of the node are
+- The Kubernetes secrets are encrypted by EKS, with a key of AWS, and the disks of the node are
   encrypted.
 - A pod can create at most 2048 processes.
 
