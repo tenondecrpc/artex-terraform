@@ -9,7 +9,7 @@ You need Terraform 1.12 or later, the AWS CLI, and its
 [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html).
 
 ```bash
-cp terraform.tfvars.example terraform.tfvars   # set the account and the Region
+cp ../../terraform.tfvars.example ../../terraform.tfvars   # set the account and the Region
 terraform init
 terraform apply
 ```
@@ -52,7 +52,7 @@ An upgrade changes the database in a way that cannot be undone, so take a snapsh
 
 1. Stop the running tasks in the console, and then the instance.
 2. `aws ec2 create-snapshot --volume-id <data_volume_id output> --description "Before the upgrade"`
-3. Set `artex_release` in `terraform.tfvars` with the new version and
+3. Set `artex_release` in `aws/terraform.tfvars` with the new version and
    [the commit of its tag](https://github.com/BaaRai/ARTEX/tags).
 4. `terraform apply`. The plan **replaces the instance** and the attachment of the volume, and must
    not replace `aws_ebs_volume.data`.

@@ -1,7 +1,0 @@
-# For everything that is deployed to AWS, on EC2 and on EKS: the name of every resource
-# starts with these, such as artex-ec2-dev-instance-role. Change them only before the
-# first deployment, because Terraform replaces what changes its name.
-
-# GitHub Actions only has permissions for artex.
-project_name: artex
-environment: dev

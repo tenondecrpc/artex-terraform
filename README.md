@@ -51,12 +51,13 @@ You need [Terraform](https://developer.hashicorp.com/terraform/install) 1.12 or 
 [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) with its
 [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html),
 an AWS account, and an API key of an LLM provider. Sign in to AWS with `aws sso login`, and not with
-an access key.
+an access key. On Windows, use WSL.
 
 ```bash
 git clone https://github.com/tenondecrpc/artex-terraform.git
-cd artex-terraform/aws/deployments/ec2
+cd artex-terraform/aws
 cp terraform.tfvars.example terraform.tfvars   # set the account and the Region
+cd deployments/ec2
 terraform init
 terraform apply
 ```

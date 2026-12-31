@@ -10,20 +10,24 @@ There are two parts, each with its own state: [`cluster`](cluster) and [`app`](a
 From GitHub, with nothing installed, see [the guide of GitHub Actions](../../../docs/github-actions.md).
 From your computer, you need Terraform 1.12 or later, git, the AWS CLI, and `kubectl`.
 
-1. The cluster, which takes about 15 minutes:
+1. The values, one file for both parts:
+
+   ```bash
+   cp ../../terraform.tfvars.example ../../terraform.tfvars   # set the account, the Region, and admin_cidrs
+   ```
+
+2. The cluster, which takes about 15 minutes:
 
    ```bash
    cd cluster
-   cp terraform.tfvars.example terraform.tfvars   # set the account, the Region, and admin_cidrs
    terraform init
    terraform apply
    ```
 
-2. ARTEX:
+3. ARTEX:
 
    ```bash
    cd ../app
-   cp terraform.tfvars.example terraform.tfvars   # set the account and the Region
    terraform init
    terraform apply
    ```

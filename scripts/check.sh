@@ -90,6 +90,10 @@ check_access() {
       broken=1
     fi
   done
+  if find aws/deployments -name '*.tfvars' ! -type l | grep .; then
+    echo "  ^ Write your values in aws/terraform.tfvars: git would publish this file"
+    broken=1
+  fi
   # AWS trusts the workflow by its name.
   grep -qx "name: $(sed -n 's/.*githubusercontent.com:workflow": //p' aws/bootstrap/github.yaml | sort -u)" .github/workflows/deploy.yml || {
     echo "The name of deploy.yml is not the one that aws/bootstrap/github.yaml trusts"
@@ -103,7 +107,12 @@ check_access() {
   return "$broken"
 }
 
-run fmt terraform fmt -check -recursive -diff &
+# Not -recursive: it fails while the links have no aws/terraform.tfvars to point to.
+check_format() {
+  find aws -name .terraform -prune -o -type f \( -name '*.tf' -o -name '*.tftest.hcl' \) -print0 |
+    xargs -0 terraform fmt -check -diff
+}
+run fmt check_format &
 run shellcheck shellcheck scripts/*.sh aws/modules/ec2/files/*.sh &
 run access check_access &
 run secrets gitleaks dir --no-banner --redact --verbose . &

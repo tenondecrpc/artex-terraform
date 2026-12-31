@@ -40,7 +40,8 @@ You need to administer the AWS account. Use one that is only for ARTEX.
    aws cloudformation describe-stacks --stack-name artex-github --query 'Stacks[0].Outputs' --output table
    ```
 
-   If the account has the identity provider of GitHub already, add `GitHubProvider=existing`.
+   If the account has the identity provider of GitHub already, add `GitHubProvider=existing`. If you
+   change `project_name`, add it too, such as `ProjectName=security`, and put it in `TFVARS` below.
 
 5. **Copy the outputs of the stack** to **Settings → Secrets and variables → Actions**. The secrets
    give no access to anything: they are secrets so that GitHub hides them in the logs.
@@ -51,9 +52,9 @@ You need to administer the AWS account. Use one that is only for ARTEX.
    | `STATE_BUCKET` | Secret | `StateBucket` |
    | `AWS_REGION` | Variable | `Region` |
 
-6. **For EKS, or to change a value** of `terraform.tfvars.example`, create one more secret, `TFVARS`, with
-   the same lines that `terraform.tfvars` would have, and without the account and the Region. It is one
-   for every deployment. EKS needs these two:
+6. **For EKS, or to change a value** of `aws/terraform.tfvars.example`, create one more secret,
+   `TFVARS`, with the same lines that `aws/terraform.tfvars` would have, and without the account and
+   the Region. It is one for every deployment. EKS needs these two:
 
    ```hcl
    admin_cidrs     = ["203.0.113.10/32"]                                # your public address
@@ -113,7 +114,7 @@ tell a company that somebody may be testing it. If you cannot show that, deploy 
   creates have a ceiling, `artex-boundary`, that it cannot change, and the ones of a cluster only
   take the policies of AWS that EKS needs.
 - **It only changes and deletes what has the tag `project = artex`**, or a name that starts with
-  `artex-`, except for the rules of security groups and the network interfaces that it can detach. It
+  `artex-`, or with your `project_name`, except for the rules of security groups and the network interfaces that it can detach. It
   cannot delete snapshots.
 - **It can create instances, networks, and clusters** in that Region. That is the worst that somebody
   who takes it over can do outside ARTEX, and one more reason to use an account of its own.

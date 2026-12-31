@@ -5,6 +5,8 @@
 *.tfplan
 tfplan
 *.tfvars
+# These are only links to aws/terraform.tfvars, which stays out.
+!aws/deployments/**/terraform.tfvars
 *.tfvars.json
 *.tfbackend
 backend.tf

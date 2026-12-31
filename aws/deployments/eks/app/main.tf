@@ -9,9 +9,8 @@ locals {
   artex_version = "0.7.3"
   chart_path    = "${path.root}/.terraform/modules/artex_chart/deploy/helm/artex"
 
-  settings = yamldecode(file("${path.module}/../../../settings.yaml"))
   # The one of ../cluster.
-  cluster_name = "${local.settings.project_name}-eks-${local.settings.environment}"
+  cluster_name = "${var.project_name}-eks-${var.environment}"
   service_cidr = data.aws_eks_cluster.this.kubernetes_network_config[0].service_ipv4_cidr
 }
 

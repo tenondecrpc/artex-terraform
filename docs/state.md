@@ -21,5 +21,5 @@ The `key` is different for every deployment. The two parts of EKS are two deploy
 Git ignores `backend.tf` and `*.tfvars`.
 
 EC2 and EKS can be in the same account at the same time: their names are `artex-ec2-dev` and
-`artex-eks-dev`. The `dev` comes from [`aws/settings.yaml`](../aws/settings.yaml), one file for all of
-them. One ARTEX tests as many websites as you want, so you do not need another environment.
+`artex-eks-dev`. Both read their values from one file, `aws/terraform.tfvars`. One ARTEX tests as many
+websites as you want, so you do not need another environment.

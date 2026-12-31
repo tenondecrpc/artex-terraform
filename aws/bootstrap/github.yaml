@@ -18,6 +18,12 @@ Parameters:
     AllowedPattern: ^\d+$
     ConstraintDescription: IDs of users, which are numbers, with commas between them
     Description: IDs of the GitHub users who may start a deployment, with commas between them
+  ProjectName:
+    Type: String
+    Default: artex
+    AllowedPattern: ^[a-z][a-z0-9-]{1,18}[a-z0-9]$
+    ConstraintDescription: 3 to 20 lowercase letters, digits, or hyphens
+    Description: The project_name of terraform.tfvars. GitHub only reaches what starts with it
   GitHubProvider:
     Type: String
     Default: create
@@ -125,7 +131,7 @@ Resources:
           - Sid: FlowLogs
             Effect: Allow
             Action: [logs:CreateLogStream, logs:DescribeLogStreams, logs:PutLogEvents]
-            Resource: { Fn::Sub: "arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/artex-*/vpc-flow-logs:*" }
+            Resource: { Fn::Sub: "arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/${ProjectName}-*/vpc-flow-logs:*" }
 
   # What a plan reads. Both roles have it.
   ReadPolicy:
@@ -160,13 +166,13 @@ Resources:
             Effect: Allow
             Action: logs:ListTagsForResource
             Resource:
-              - { Fn::Sub: "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/artex-*" }
-              - { Fn::Sub: "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/eks/artex-*" }
+              - { Fn::Sub: "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/${ProjectName}-*" }
+              - { Fn::Sub: "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/eks/${ProjectName}-*" }
           # The cluster, its nodes, its add-ons, and who enters it.
           - Sid: ReadCluster
             Effect: Allow
             Action: [eks:Describe*, eks:List*]
-            Resource: { Fn::Sub: "arn:${AWS::Partition}:eks:${AWS::Region}:${AWS::AccountId}:*/artex-*" }
+            Resource: { Fn::Sub: "arn:${AWS::Partition}:eks:${AWS::Region}:${AWS::AccountId}:*/${ProjectName}-*" }
           - Sid: ReadRoles
             Effect: Allow
             Action:
@@ -177,8 +183,8 @@ Resources:
               - iam:ListInstanceProfilesForRole
               - iam:ListRolePolicies
             Resource:
-              - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*" }
-              - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:instance-profile/artex-*" }
+              - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*" }
+              - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:instance-profile/${ProjectName}-*" }
 
   PlanRole:
     Type: AWS::IAM::Role
@@ -196,7 +202,7 @@ Resources:
               - Sid: OpenClusterToThisMachine
                 Effect: Allow
                 Action: eks:UpdateClusterConfig
-                Resource: { Fn::Sub: "arn:${AWS::Partition}:eks:${AWS::Region}:${AWS::AccountId}:cluster/artex-*" }
+                Resource: { Fn::Sub: "arn:${AWS::Partition}:eks:${AWS::Region}:${AWS::AccountId}:cluster/${ProjectName}-*" }
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -322,7 +328,7 @@ Resources:
                   - ec2:StopInstances
                   - ec2:TerminateInstances
                 Resource: "*"
-                Condition: { StringEquals: { "aws:ResourceTag/project": artex } }
+                Condition: { StringEquals: { "aws:ResourceTag/project": { Ref: ProjectName } } }
               - Sid: TagWhatItCreates
                 Effect: Allow
                 Action: ec2:CreateTags
@@ -332,13 +338,13 @@ Resources:
                 Effect: Allow
                 Action: [ec2:CreateTags, ec2:DeleteTags]
                 Resource: "*"
-                Condition: { StringEquals: { "aws:ResourceTag/project": artex } }
+                Condition: { StringEquals: { "aws:ResourceTag/project": { Ref: ProjectName } } }
               # The default group of the VPC, which AWS creates without tags.
               - Sid: TagDefaultSecurityGroup
                 Effect: Allow
                 Action: ec2:CreateTags
                 Resource: { Fn::Sub: "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:security-group/*" }
-                Condition: { StringEquals: { "aws:RequestTag/project": artex } }
+                Condition: { StringEquals: { "aws:RequestTag/project": { Ref: ProjectName } } }
               - Sid: WriteLogGroups
                 Effect: Allow
                 Action:
@@ -348,12 +354,12 @@ Resources:
                   - logs:TagResource
                   - logs:UntagResource
                 Resource:
-                  - { Fn::Sub: "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/artex-*" }
-                  - { Fn::Sub: "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/eks/artex-*" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/${ProjectName}-*" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/eks/${ProjectName}-*" }
               - Sid: WriteCluster
                 Effect: Allow
                 Action: eks:*
-                Resource: { Fn::Sub: "arn:${AWS::Partition}:eks:${AWS::Region}:${AWS::AccountId}:*/artex-*" }
+                Resource: { Fn::Sub: "arn:${AWS::Partition}:eks:${AWS::Region}:${AWS::AccountId}:*/${ProjectName}-*" }
               # The roles of the instance and of the flow logs, always with the ceiling.
               - Sid: GiveRolesPermissionsUnderTheCeiling
                 Effect: Allow
@@ -364,15 +370,15 @@ Resources:
                   - iam:PutRolePermissionsBoundary
                   - iam:PutRolePolicy
                 Resource:
-                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-flow-logs-role" }
-                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-instance-role" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-flow-logs-role" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-instance-role" }
                 Condition: { StringEquals: { "iam:PermissionsBoundary": { Ref: Boundary } } }
               - Sid: AttachSessionManager
                 Effect: Allow
                 Action: iam:AttachRolePolicy
                 Resource:
-                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-flow-logs-role" }
-                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-instance-role" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-flow-logs-role" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-instance-role" }
                 Condition:
                   StringEquals: { "iam:PermissionsBoundary": { Ref: Boundary } }
                   ArnEquals: { "iam:PolicyARN": { Fn::Sub: "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore" } }
@@ -381,16 +387,16 @@ Resources:
                 Effect: Allow
                 Action: iam:CreateRole
                 Resource:
-                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-cluster-role" }
-                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-ebs-csi-role" }
-                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-node-role" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-cluster-role" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-ebs-csi-role" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-node-role" }
               - Sid: AttachPoliciesOfTheCluster
                 Effect: Allow
                 Action: [iam:AttachRolePolicy, iam:DetachRolePolicy]
                 Resource:
-                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-cluster-role" }
-                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-ebs-csi-role" }
-                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-node-role" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-cluster-role" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-ebs-csi-role" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-node-role" }
                 Condition:
                   ArnEquals:
                     "iam:PolicyARN":
@@ -408,20 +414,20 @@ Resources:
                 Effect: Allow
                 Action: [iam:DeleteRole, iam:TagRole, iam:UntagRole, iam:UpdateAssumeRolePolicy, iam:UpdateRole]
                 Resource:
-                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-cluster-role" }
-                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-ebs-csi-role" }
-                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-flow-logs-role" }
-                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-instance-role" }
-                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-node-role" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-cluster-role" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-ebs-csi-role" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-flow-logs-role" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-instance-role" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-node-role" }
               - Sid: PassRoles
                 Effect: Allow
                 Action: iam:PassRole
                 Resource:
-                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-cluster-role" }
-                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-ebs-csi-role" }
-                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-flow-logs-role" }
-                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-instance-role" }
-                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/artex-*-node-role" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-cluster-role" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-ebs-csi-role" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-flow-logs-role" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-instance-role" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-node-role" }
                 Condition: { StringEquals: { "iam:PassedToService": [ec2.amazonaws.com, eks.amazonaws.com, pods.eks.amazonaws.com, vpc-flow-logs.amazonaws.com] } }
               - Sid: WriteInstanceProfile
                 Effect: Allow
@@ -432,7 +438,7 @@ Resources:
                   - iam:RemoveRoleFromInstanceProfile
                   - iam:TagInstanceProfile
                   - iam:UntagInstanceProfile
-                Resource: { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:instance-profile/artex-*" }
+                Resource: { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:instance-profile/${ProjectName}-*" }
 
 # What the repository in GitHub needs. The two secrets give no access: they are secrets so
 # that GitHub hides the account in the logs, which anybody can read in a public repository.

@@ -14,6 +14,8 @@ mock_provider "aws" {
 
 variables {
   aws_account_id = "111111111111"
+  project_name   = "artex"
+  environment    = "dev"
   admin_cidrs    = ["203.0.113.10/32"]
 }
 

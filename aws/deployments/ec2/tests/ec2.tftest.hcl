@@ -14,6 +14,8 @@ mock_provider "aws" {
 
 variables {
   aws_account_id = "111111111111"
+  project_name   = "artex"
+  environment    = "dev"
 }
 
 run "plans_with_the_defaults" {
