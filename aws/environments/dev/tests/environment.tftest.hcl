@@ -147,28 +147,83 @@ run "refuses_the_name_of_another_folder" {
   expect_failures = [var.environment]
 }
 
-run "github_opens_nothing_to_the_internet_and_makes_no_keys" {
+run "github_cannot_give_itself_more" {
   command = plan
 
-  assert {
-    condition     = !can(regex("iam:Create(User|AccessKey)|Action: \"?[*]", replace(file("${path.module}/../../bootstrap/github.yaml"), "/#.*/", "")))
-    error_message = "aws/bootstrap/github.yaml gives GitHub Actions more than it needs."
+  # Terraform does not allow path.module here.
+  variables {
+    github = yamldecode(file("../../bootstrap/github.yaml")).Resources
+
+    # What gives GitHub each of these, in any policy of the file, also with a wildcard.
+    allowed = {
+      for action in [
+        "ec2:AuthorizeSecurityGroupIngress",
+        "iam:AttachRolePolicy",
+        "iam:CreateAccessKey",
+        "iam:CreatePolicyVersion",
+        "iam:CreateRole",
+        "iam:CreateUser",
+        "iam:DeleteRolePermissionsBoundary",
+        "iam:PutRolePermissionsBoundary",
+        "iam:PutRolePolicy",
+        "iam:UpdateAssumeRolePolicy",
+        "sts:AssumeRole",
+        ] : action => [
+        for statement in flatten([
+          for resource in yamldecode(file("../../bootstrap/github.yaml")).Resources : [
+            try(resource.Properties.PolicyDocument.Statement, []),
+            try(resource.Properties.Policies[*].PolicyDocument.Statement, []),
+          ]
+        ]) : statement
+        if statement.Effect == "Allow" && anytrue([
+          for pattern in flatten([statement.Action]) : can(regex("(?i)^${replace(replace(pattern, "*", ".*"), "?", ".")}$", action))
+        ])
+      ]
+    }
   }
 
   assert {
-    condition = jsonencode({
-      for statement in yamldecode(file("${path.module}/../../bootstrap/github.yaml")).Resources.DeployRole.Properties.Policies[0].PolicyDocument.Statement :
-      reverse(split(":", statement.Resource["Fn::Sub"]))[0] => keys(statement.Condition.StringLike)... if contains(flatten([statement.Action]), "ec2:AuthorizeSecurityGroupIngress")
-      }) == jsonencode({
-      "security-group/*"      = [["aws:ResourceTag/aws:eks:cluster-name"]]
-      "security-group-rule/*" = [["aws:RequestTag/project"]]
-    })
+    condition     = alltrue([for role in ["PlanRole", "DeployRole"] : jsonencode(var.github[role].Properties.ManagedPolicyArns) == jsonencode([{ Ref = "ReadPolicy" }])])
+    error_message = "The roles of GitHub Actions may only have the policies of this file, which are the ones that this test reads."
+  }
+
+  assert {
+    condition = length(flatten([
+      for action in ["iam:CreateAccessKey", "iam:CreatePolicyVersion", "iam:CreateUser", "iam:DeleteRolePermissionsBoundary", "sts:AssumeRole"] : var.allowed[action]
+    ])) == 0
+    error_message = "GitHub Actions must not make users or keys, change its ceiling, or enter as another role."
+  }
+
+  assert {
+    condition = alltrue(flatten([
+      for action in ["iam:AttachRolePolicy", "iam:CreateRole", "iam:PutRolePermissionsBoundary", "iam:PutRolePolicy"] : [
+        for statement in var.allowed[action] : try(statement.Condition.StringEquals["iam:PermissionsBoundary"].Ref == "Boundary", false)
+      ]
+    ]))
+    error_message = "GitHub Actions may only create a role, or give it permissions, under the ceiling."
+  }
+
+  # AWS has no condition for this one: the names are the ones of the roles with the ceiling.
+  assert {
+    condition = alltrue(flatten([
+      for statement in var.allowed["iam:UpdateAssumeRolePolicy"] : [
+        for role in flatten([statement.Resource]) : can(regex("-(flow-logs|instance)-role$", role["Fn::Sub"]))
+      ]
+    ]))
+    error_message = "GitHub Actions could enter as a role that has no ceiling."
+  }
+
+  assert {
+    condition = alltrue([
+      for statement in var.allowed["ec2:AuthorizeSecurityGroupIngress"] :
+      can(statement.Condition.StringLike["aws:ResourceTag/aws:eks:cluster-name"]) || can(regex(":security-group-rule/[*]$", statement.Resource["Fn::Sub"]))
+    ])
     error_message = "GitHub Actions may only add an inbound rule to the group of a cluster, which has no public address."
   }
 
   assert {
     condition = toset(flatten([
-      for statement in yamldecode(file("${path.module}/../../bootstrap/github.yaml")).Resources.DeployRole.Properties.Policies[0].PolicyDocument.Statement :
+      for statement in flatten(var.github.DeployRole.Properties.Policies[*].PolicyDocument.Statement) :
       statement.Action if statement.Effect == "Deny" && strcontains(jsonencode(statement.Condition), "\"eks:endpointPublicAccess\":\"true\"")
     ])) == toset(["eks:CreateCluster", "eks:UpdateClusterConfig"])
     error_message = "GitHub Actions must not be able to give the API of a cluster a public address."

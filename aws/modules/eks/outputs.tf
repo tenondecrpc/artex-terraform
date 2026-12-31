@@ -8,9 +8,9 @@ output "cluster_name" {
   ]
 }
 
-output "endpoint" {
-  description = "Address of the API of the cluster, which only answers inside its VPC."
-  value       = aws_eks_cluster.this.endpoint
+output "api_host" {
+  description = "Name of the API of the cluster, without https://. It only answers inside its VPC."
+  value       = trimprefix(aws_eks_cluster.this.endpoint, "https://")
 }
 
 output "tunnel_instance_id" {

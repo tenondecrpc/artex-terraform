@@ -126,6 +126,16 @@ variable "viewer_role_arns" {
   default     = []
 }
 
+variable "eks_role_arns" {
+  description = "Roles of the cluster, if they exist already, instead of creating them. EKS cannot change them later. GitHub Actions needs it: see docs/github-actions.md."
+  type = object({
+    cluster = string
+    ebs_csi = string
+    node    = string
+  })
+  default = null
+}
+
 variable "kubernetes_version" {
   description = "Version of Kubernetes. ARTEX needs 1.31 or later."
   type        = string

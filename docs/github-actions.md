@@ -81,6 +81,11 @@ apply. If there is nothing to change, nothing asks for your approval.
 same happens later with a plan that changes the cluster. The summary says when something is left for
 the next run.
 
+EKS cannot change the roles of a cluster that exists, and the ones that GitHub uses come from the stack.
+If the cluster was created from a computer, or with a stack that did not have them yet, `Deploy` refuses
+the plan, because it would replace the cluster. Remove it first, from where it was created and before you
+update the stack.
+
 To change the version of ARTEX, change the `default` of `artex_version` in
 [`variables.tf`](../aws/environments/dev/variables.tf), also from the page of GitHub, and start
 `Deploy`. Read first how to upgrade in the guide of [EC2](ec2.md#upgrade-artex) or
@@ -115,7 +120,7 @@ tell a company that somebody may be testing it. If you cannot show that, deploy 
 
 ## What GitHub can do in your account
 
-- **It changes nothing in Terraform without your approval.** AWS gives the role that applies only to
+- **It changes nothing without your approval.** AWS gives the role that applies only to
   a job in the environment `aws`. Whoever administers the repository can take the reviewers out of
   that environment, so be careful with who does.
 - **It cannot open the instance of EC2.** It can only add an inbound rule to the group that EKS makes for
@@ -127,13 +132,15 @@ tell a company that somebody may be testing it. If you cannot show that, deploy 
   through GitHub.
 - **To plan what is inside the cluster, it reads everything in the cluster**, its secrets too.
 - **It cannot create users or access keys**, or make itself an administrator. The roles that it
-  creates have a ceiling, `artex-boundary`, that it cannot change, and the ones of a cluster only
-  take the policies of AWS that EKS needs.
+  creates have a ceiling, `artex-boundary`, that it cannot change. The ones of a cluster come from the
+  stack: it hands them to EKS, and cannot create them, change them, or enter as them.
 - **It only changes and deletes what has the tag `project = artex`**, or a name that starts with
   `artex-`, or with your `project_name`, except for the rules of security groups and the network interfaces that it can detach. It
   cannot delete snapshots.
-- **It can create instances, networks, and clusters** in that Region. That is the worst that somebody
-  who takes it over can do outside ARTEX, and one more reason to use an account of its own.
+- **It can create instances, networks, and clusters** in that Region, and what runs in a cluster has
+  the policies of AWS that EKS needs, which reach the volumes and network interfaces of the whole
+  account. That is the worst that somebody who takes it over can do outside ARTEX, and one more reason
+  to use an account of its own.
 
 **Whoever writes to `main` decides what the next run does**, also when somebody else starts it. Give
 write access only to people who may deploy, and read what changed before you approve.

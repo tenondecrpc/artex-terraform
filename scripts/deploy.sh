@@ -89,17 +89,21 @@ show() {
 # Brings the API of the cluster, which has no public address, to this machine until the
 # script ends. It is what a person does with eks_tunnel_command.
 open() {
-  local command tunnel log="${RUNNER_TEMP:?}/tunnel.log"
+  local command tunnel log="${RUNNER_TEMP:?}/tunnel.log" deadline=$((SECONDS + 60))
   command="$(terraform -chdir="$root" output -raw eks_tunnel_command)"
   read -ra tunnel <<<"$command"
   "${tunnel[@]}" >"$log" 2>&1 &
   # The plugin of Session Manager ends the session when it is interrupted.
   # shellcheck disable=SC2064 # The process of now.
   trap "pkill -INT -P $! || true" EXIT
-  # Any answer will do, also one that asks for credentials.
-  curl -sk -o /dev/null --max-time 10 --retry "${TUNNEL_RETRIES:-20}" --retry-delay 3 --retry-all-errors \
-    "https://localhost:${command##*localPortNumber=}/livez" ||
-    fail "The tunnel to the API of the cluster did not open: $(redact <"$log" | tail -n 3)"
+  # Any answer will do, also one that asks for credentials. If the command ended, none will
+  # come.
+  until curl -sk -o /dev/null --max-time 10 "https://localhost:${command##*localPortNumber=}/livez"; do
+    if ! kill -0 $! 2>/dev/null || [ "$SECONDS" -ge "$deadline" ]; then
+      fail "The tunnel to the API of the cluster did not open: $(redact <"$log" | tail -n 3)"
+    fi
+    sleep 1
+  done
 }
 
 # The role of a plan cannot write the state, so it cannot lock it either.
@@ -157,6 +161,9 @@ case "$action" in
     export TF_VAR_permissions_boundary_arn="arn:aws:iam::$AWS_ACCOUNT_ID:policy/artex-boundary"
     # The next plans read what is inside the cluster with this role.
     export TF_VAR_viewer_role_arns="[\"arn:aws:iam::$AWS_ACCOUNT_ID:role/artex-github-plan-role\"]"
+    # GitHub cannot create the roles of a cluster: they are in aws/bootstrap/github.yaml.
+    role="arn:aws:iam::$AWS_ACCOUNT_ID:role/artex-eks"
+    export TF_VAR_eks_role_arns="{cluster=\"$role-cluster-role\",ebs_csi=\"$role-ebs-csi-role\",node=\"$role-node-role\"}"
 
     rest=""
     if [ "$action" = plan-destroy ]; then

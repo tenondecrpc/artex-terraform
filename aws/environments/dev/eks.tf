@@ -12,6 +12,7 @@ module "eks" {
   viewer_role_arns         = var.viewer_role_arns
   node_instance_type       = var.node_instance_type
   permissions_boundary_arn = var.permissions_boundary_arn
+  role_arns                = var.eks_role_arns
 }
 
 # The chart of ARTEX is in its repository and in no registry. A module without

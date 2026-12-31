@@ -8,7 +8,10 @@ locals {
   service_cidr = "172.20.0.0/16"
 }
 
+# These three roles, unless they are given: then aws/bootstrap/github.yaml has the same ones.
 resource "aws_iam_role" "cluster" {
+  count = var.role_arns == null ? 1 : 0
+
   name = "${var.name_prefix}-cluster-role"
 
   assume_role_policy = jsonencode({
@@ -22,7 +25,9 @@ resource "aws_iam_role" "cluster" {
 }
 
 resource "aws_iam_role_policy_attachment" "cluster" {
-  role       = aws_iam_role.cluster.name
+  count = var.role_arns == null ? 1 : 0
+
+  role       = aws_iam_role.cluster[0].name
   policy_arn = "${local.policy_arn_prefix}/AmazonEKSClusterPolicy"
 }
 
@@ -38,7 +43,7 @@ resource "aws_cloudwatch_log_group" "cluster" {
 #trivy:ignore:AVD-AWS-0039
 resource "aws_eks_cluster" "this" {
   name     = var.name_prefix
-  role_arn = aws_iam_role.cluster.arn
+  role_arn = var.role_arns == null ? aws_iam_role.cluster[0].arn : var.role_arns.cluster
   version  = var.kubernetes_version
 
   enabled_cluster_log_types = ["api", "audit", "authenticator", "controllerManager", "scheduler"]
@@ -130,6 +135,8 @@ resource "aws_eks_addon" "pod_identity" {
 }
 
 resource "aws_iam_role" "node" {
+  count = var.role_arns == null ? 1 : 0
+
   name = "${var.name_prefix}-node-role"
 
   assume_role_policy = jsonencode({
@@ -143,13 +150,13 @@ resource "aws_iam_role" "node" {
 }
 
 resource "aws_iam_role_policy_attachment" "node" {
-  for_each = toset([
+  for_each = toset(var.role_arns != null ? [] : [
     "AmazonEC2ContainerRegistryPullOnly",
     "AmazonEKSWorkerNodePolicy",
     "AmazonEKS_CNI_Policy",
   ])
 
-  role       = aws_iam_role.node.name
+  role       = aws_iam_role.node[0].name
   policy_arn = "${local.policy_arn_prefix}/${each.value}"
 }
 
@@ -206,7 +213,7 @@ resource "aws_launch_template" "node" {
 resource "aws_eks_node_group" "this" {
   cluster_name    = aws_eks_cluster.this.name
   node_group_name = "${var.name_prefix}-node"
-  node_role_arn   = aws_iam_role.node.arn
+  node_role_arn   = var.role_arns == null ? aws_iam_role.node[0].arn : var.role_arns.node
   subnet_ids      = [var.node_subnet_id]
   ami_type        = "AL2023_x86_64_STANDARD"
   instance_types  = [var.node_instance_type]
@@ -243,6 +250,8 @@ resource "aws_eks_addon" "coredns" {
 }
 
 resource "aws_iam_role" "ebs_csi" {
+  count = var.role_arns == null ? 1 : 0
+
   name = "${var.name_prefix}-ebs-csi-role"
 
   assume_role_policy = jsonencode({
@@ -256,7 +265,9 @@ resource "aws_iam_role" "ebs_csi" {
 }
 
 resource "aws_iam_role_policy_attachment" "ebs_csi" {
-  role       = aws_iam_role.ebs_csi.name
+  count = var.role_arns == null ? 1 : 0
+
+  role       = aws_iam_role.ebs_csi[0].name
   policy_arn = "${local.policy_arn_prefix}/service-role/AmazonEBSCSIDriverPolicy"
 }
 
@@ -264,7 +275,7 @@ resource "aws_eks_pod_identity_association" "ebs_csi" {
   cluster_name    = aws_eks_cluster.this.name
   namespace       = "kube-system"
   service_account = "ebs-csi-controller-sa"
-  role_arn        = aws_iam_role.ebs_csi.arn
+  role_arn        = var.role_arns == null ? aws_iam_role.ebs_csi[0].arn : var.role_arns.ebs_csi
 }
 
 resource "aws_eks_addon" "ebs_csi" {

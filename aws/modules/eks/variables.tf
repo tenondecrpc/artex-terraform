@@ -46,6 +46,16 @@ variable "permissions_boundary_arn" {
   default     = null
 }
 
+variable "role_arns" {
+  description = "Roles of the control plane, of the driver of the volumes, and of the nodes, if they exist already. Without them, the module creates its own."
+  type = object({
+    cluster = string
+    ebs_csi = string
+    node    = string
+  })
+  default = null
+}
+
 variable "node_instance_type" {
   description = "Size of the node: x86_64. Each running task can use up to 2 vCPU and 2 GiB on top of the panel and the database."
   type        = string

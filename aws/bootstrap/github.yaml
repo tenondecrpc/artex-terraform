@@ -133,6 +133,54 @@ Resources:
             Action: [logs:CreateLogStream, logs:DescribeLogStreams, logs:PutLogEvents]
             Resource: { Fn::Sub: "arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/${ProjectName}-*/vpc-flow-logs:*" }
 
+  # The roles of the clusters. The policies that EKS asks for reach every instance of the
+  # account, and not only ours, so GitHub can neither create these roles, nor change them,
+  # nor enter as them: it only hands them to EKS. The eks module makes the same ones for who
+  # deploys from a computer.
+  ClusterRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: artex-eks-cluster-role
+      Description: The control plane of the clusters of ARTEX that GitHub Actions deploys
+      ManagedPolicyArns:
+        - { Fn::Sub: "arn:${AWS::Partition}:iam::aws:policy/AmazonEKSClusterPolicy" }
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRole
+            Principal: { Service: eks.amazonaws.com }
+
+  NodeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: artex-eks-node-role
+      Description: The nodes of the clusters of ARTEX that GitHub Actions deploys
+      ManagedPolicyArns:
+        - { Fn::Sub: "arn:${AWS::Partition}:iam::aws:policy/AmazonEC2ContainerRegistryPullOnly" }
+        - { Fn::Sub: "arn:${AWS::Partition}:iam::aws:policy/AmazonEKSWorkerNodePolicy" }
+        - { Fn::Sub: "arn:${AWS::Partition}:iam::aws:policy/AmazonEKS_CNI_Policy" }
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRole
+            Principal: { Service: ec2.amazonaws.com }
+
+  EbsCsiRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: artex-eks-ebs-csi-role
+      Description: The volumes of the clusters of ARTEX that GitHub Actions deploys
+      ManagedPolicyArns:
+        - { Fn::Sub: "arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonEBSCSIDriverPolicy" }
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: [sts:AssumeRole, sts:TagSession]
+            Principal: { Service: pods.eks.amazonaws.com }
+
   # What a plan reads. Both roles have it.
   ReadPolicy:
     Type: AWS::IAM::ManagedPolicy
@@ -185,6 +233,9 @@ Resources:
             Resource:
               - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*" }
               - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:instance-profile/${ProjectName}-*" }
+              - { Fn::GetAtt: [ClusterRole, Arn] }
+              - { Fn::GetAtt: [EbsCsiRole, Arn] }
+              - { Fn::GetAtt: [NodeRole, Arn] }
           # The API of a cluster has no public address. To deploy ARTEX inside one, GitHub
           # goes through the same tunnel as people. It can open no shell in any instance.
           - Sid: UseTunnelOfTheCluster
@@ -414,52 +465,27 @@ Resources:
                 Condition:
                   StringEquals: { "iam:PermissionsBoundary": { Ref: Boundary } }
                   ArnEquals: { "iam:PolicyARN": { Fn::Sub: "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore" } }
-              # The roles of the cluster: no policy of its own, and only these ones of AWS.
-              - Sid: CreateRolesOfTheCluster
-                Effect: Allow
-                Action: iam:CreateRole
-                Resource:
-                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-cluster-role" }
-                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-ebs-csi-role" }
-                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-node-role" }
-              - Sid: AttachPoliciesOfTheCluster
-                Effect: Allow
-                Action: [iam:AttachRolePolicy, iam:DetachRolePolicy]
-                Resource:
-                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-cluster-role" }
-                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-ebs-csi-role" }
-                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-node-role" }
-                Condition:
-                  ArnEquals:
-                    "iam:PolicyARN":
-                      - { Fn::Sub: "arn:${AWS::Partition}:iam::aws:policy/AmazonEC2ContainerRegistryPullOnly" }
-                      - { Fn::Sub: "arn:${AWS::Partition}:iam::aws:policy/AmazonEKSClusterPolicy" }
-                      - { Fn::Sub: "arn:${AWS::Partition}:iam::aws:policy/AmazonEKSWorkerNodePolicy" }
-                      - { Fn::Sub: "arn:${AWS::Partition}:iam::aws:policy/AmazonEKS_CNI_Policy" }
-                      - { Fn::Sub: "arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonEBSCSIDriverPolicy" }
               # The ones that AWS makes for its own services, the first time.
               - Sid: CreateServiceRoles
                 Effect: Allow
                 Action: [iam:CreateServiceLinkedRole, iam:GetRole]
                 Resource: { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-service-role/*" }
+              # Whoever can say who enters a role can enter it: only the ones with the ceiling.
               - Sid: ChangeRoles
                 Effect: Allow
                 Action: [iam:DeleteRole, iam:TagRole, iam:UntagRole, iam:UpdateAssumeRolePolicy, iam:UpdateRole]
                 Resource:
-                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-cluster-role" }
-                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-ebs-csi-role" }
                   - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-flow-logs-role" }
                   - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-instance-role" }
-                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-node-role" }
               - Sid: PassRoles
                 Effect: Allow
                 Action: iam:PassRole
                 Resource:
-                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-cluster-role" }
-                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-ebs-csi-role" }
+                  - { Fn::GetAtt: [ClusterRole, Arn] }
+                  - { Fn::GetAtt: [EbsCsiRole, Arn] }
+                  - { Fn::GetAtt: [NodeRole, Arn] }
                   - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-flow-logs-role" }
                   - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-instance-role" }
-                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${ProjectName}-*-node-role" }
                 Condition: { StringEquals: { "iam:PassedToService": [ec2.amazonaws.com, eks.amazonaws.com, pods.eks.amazonaws.com, vpc-flow-logs.amazonaws.com] } }
               - Sid: WriteInstanceProfile
                 Effect: Allow

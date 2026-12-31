@@ -86,8 +86,11 @@ being in `admin_role_arns`:
     {
       "Effect": "Allow",
       "Action": "ssm:StartSession",
-      "Resource": "arn:aws:ec2:<Region>:<account>:instance/<ID of the tunnel>",
-      "Condition": { "BoolIfExists": { "ssm:SessionDocumentAccessCheck": "true" } }
+      "Resource": "arn:aws:ec2:<Region>:<account>:instance/*",
+      "Condition": {
+        "StringEquals": { "ssm:resourceTag/Name": "artex-eks-dev-tunnel" },
+        "BoolIfExists": { "ssm:SessionDocumentAccessCheck": "true" }
+      }
     },
     {
       "Effect": "Allow",

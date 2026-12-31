@@ -23,8 +23,8 @@ resource "aws_vpc_security_group_egress_rule" "tunnel" {
   description       = "Session Manager, the API of the cluster, and updates"
   cidr_ipv4         = "0.0.0.0/0"
   ip_protocol       = "tcp"
-  from_port         = tonumber(each.value)
-  to_port           = tonumber(each.value)
+  from_port         = each.value
+  to_port           = each.value
 }
 
 resource "aws_vpc_security_group_ingress_rule" "api_from_tunnel" {

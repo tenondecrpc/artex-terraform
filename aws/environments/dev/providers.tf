@@ -21,7 +21,7 @@ locals {
     host                   = var.eks_enabled ? "https://localhost:${local.tunnel_port}" : null
     cluster_ca_certificate = one(module.eks[*].ca_certificate)
     # The name that the certificate must have: a tunnel to another cluster is refused.
-    tls_server_name = one([for endpoint in module.eks[*].endpoint : trimprefix(endpoint, "https://")])
+    tls_server_name = one(module.eks[*].api_host)
 
     exec = {
       api_version = "client.authentication.k8s.io/v1"
