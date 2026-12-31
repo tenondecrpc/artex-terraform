@@ -23,7 +23,8 @@ applied the change to a real account, say so in the pull request.
 - **`deployments/` is what people run, and `modules/` is what the deployments share.** A module
   configures no provider.
 - **Every resource is named `<project_name>-<deployment>-<environment>-<what it is>`**, such as
-  `artex-ec2-dev-instance-role`, so that two deployments fit in one account.
+  `artex-ec2-dev-instance-role`, so that two deployments fit in one account. The first and the third
+  are in `aws/settings.yaml`, once for all of them.
 - **What must always hold is not an option.** No inbound access, encryption, and the isolation of the
   tasks are fixed in the modules and covered by a test.
 - **No secret goes through Terraform**, unless it is ephemeral and write-only.

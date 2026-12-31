@@ -1,14 +1,12 @@
 #!/usr/bin/env bash
 # What .github/workflows/deploy.yml runs. A deployment is ec2, eks-cluster, or eks-app.
 # Usage:
-#   deploy.sh check <action> <deployment> <environment>
-#                                                   says what is missing or wrong
-#   deploy.sh plan <deployment> <environment>       saves a plan, and shows it
-#   deploy.sh plan-destroy <deployment> <environment>
-#                                                   the same, to remove everything
-#   deploy.sh apply <deployment> <environment>      applies the plan of this same run
-#   deploy.sh open|close eks-app <environment>      lets this machine reach the API of
-#                                                   the cluster, or only admin_cidrs
+#   deploy.sh check <action> <deployment>  says what is missing or wrong
+#   deploy.sh plan <deployment>            saves a plan, and shows it
+#   deploy.sh plan-destroy <deployment>    the same, to remove everything
+#   deploy.sh apply <deployment>           applies the plan of this same run
+#   deploy.sh open|close eks-app           lets this machine reach the API of the
+#                                          cluster, or only admin_cidrs
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -29,7 +27,7 @@ redact() {
 }
 
 check() {
-  local action="$1" deployment="$2" environment="$3" variable approvers
+  local action="$1" deployment="$2" variable approvers
   [ "${GITHUB_REF:-}" = refs/heads/main ] || fail "Start it from main: AWS trusts no other branch"
   for variable in AWS_ACCOUNT_ID AWS_REGION STATE_BUCKET; do
     [ -z "${!variable:-}" ] || continue
@@ -50,8 +48,6 @@ check() {
     ec2 | eks-cluster | eks-app) ;;
     *) fail "The deployment is ec2, eks-cluster, or eks-app" ;;
   esac
-  [[ "$environment" =~ ^[a-z][a-z0-9]{1,9}$ ]] ||
-    fail "The environment has 2 to 10 lowercase letters or digits, and starts with a letter"
   case "$action" in
     plan | plan-destroy) ;;
     *) fail "The action is plan or plan-destroy" ;;
@@ -60,20 +56,23 @@ check() {
 
 action="${1:-}"
 if [ "$action" = check ]; then
-  check "${2:-}" "${3:-}" "${4:-}"
+  check "${2:-}" "${3:-}"
   exit
 fi
 deployment="${2:-}"
-environment="${3:-}"
 : "${AWS_ACCOUNT_ID:?}" "${AWS_REGION:?}" "${STATE_BUCKET:?}"
 
 directory="aws/deployments/${deployment/-//}"
 states="s3://$STATE_BUCKET/artex"
-cluster="artex-eks-$environment"
 
 # from_state <deployment> <jq filter>: reads the state of another deployment.
 from_state() {
-  aws s3 cp --only-show-errors "$states/$1/$environment.tfstate" - | jq -ce "$2"
+  aws s3 cp --only-show-errors "$states/$1.tfstate" - | jq -ce "$2"
+}
+
+# Says the name of the cluster, or stops.
+cluster_name() {
+  from_state eks-cluster .outputs.cluster_name.value | jq -r . || fail "There is no cluster. Deploy eks-cluster first, from here"
 }
 
 # set_cidrs <JSON list>: the only addresses that the API of the cluster answers to.
@@ -99,8 +98,8 @@ set_cidrs() {
 case "$action" in
   open | close)
     # From the state, and not from the cluster: what a run that broke left open goes too.
-    admin_cidrs="$(from_state eks-cluster .outputs.admin_cidrs.value)" ||
-      fail "There is no cluster in $environment. Deploy eks-cluster first, from here"
+    cluster="$(cluster_name)"
+    admin_cidrs="$(from_state eks-cluster .outputs.admin_cidrs.value)"
     if [ "$action" = close ]; then
       set_cidrs "$admin_cidrs"
       echo "The API of $cluster answers only to admin_cidrs"
@@ -118,7 +117,7 @@ esac
 
 : "${GITHUB_SHA:?}" "${GITHUB_RUN_ID:?}"
 # In the bucket, and not in GitHub, where anybody could download it.
-saved="s3://$STATE_BUCKET/plans/$deployment/$environment/$GITHUB_SHA-$GITHUB_RUN_ID.tfplan"
+saved="s3://$STATE_BUCKET/plans/$deployment/$GITHUB_SHA-$GITHUB_RUN_ID.tfplan"
 
 # What it writes is for everybody to read.
 tf() {
@@ -128,7 +127,7 @@ tf() {
 cp "$directory/backend.tf.example" "$directory/backend.tf"
 tf init -input=false -lockfile=readonly -no-color \
   -backend-config="bucket=$STATE_BUCKET" \
-  -backend-config="key=artex/$deployment/$environment.tfstate" \
+  -backend-config="key=artex/$deployment.tfstate" \
   -backend-config="region=$AWS_REGION"
 
 show() {
@@ -144,8 +143,7 @@ destroyed() {
 
 case "$action" in
   plan | plan-destroy)
-    export TF_VAR_aws_account_id="$AWS_ACCOUNT_ID" TF_VAR_region="$AWS_REGION" TF_VAR_environment="$environment"
-    export TF_VAR_cluster_name="$cluster"
+    export TF_VAR_aws_account_id="$AWS_ACCOUNT_ID" TF_VAR_region="$AWS_REGION"
     export TF_VAR_permissions_boundary_arn="arn:aws:iam::$AWS_ACCOUNT_ID:policy/artex-boundary"
     # The next plans of eks-app read the cluster with this role.
     export TF_VAR_viewer_role_arns="[\"arn:aws:iam::$AWS_ACCOUNT_ID:role/artex-github-plan-role\"]"
@@ -153,7 +151,7 @@ case "$action" in
 
     # GitHub creates the cluster, so without this nobody else could enter it.
     if [ "$deployment $action" = "eks-cluster plan" ] && ! grep -q '^ *admin_role_arns' <<<"${TFVARS:-}"; then
-      fail "Write admin_role_arns, and admin_cidrs, in the secret TFVARS_$(tr '[:lower:]' '[:upper:]' <<<"$environment"): see docs/github-actions.md"
+      fail "Write admin_role_arns, and admin_cidrs, in the secret TFVARS: see docs/github-actions.md"
     fi
     # Without the cluster, nothing would delete the volumes, and they would be billed.
     if [ "$deployment $action" = "eks-cluster plan-destroy" ] &&
@@ -167,7 +165,7 @@ case "$action" in
     tf plan -input=false -lock=false -no-color -out=saved.tfplan ${mode[@]+"${mode[@]}"}
     lost="$(destroyed)"
     {
-      echo "## $action of $deployment in $environment"
+      echo "## $action of $deployment"
       echo
       echo "**Only a plan: nothing has changed in AWS.**"
       echo
@@ -190,7 +188,7 @@ case "$action" in
     aws s3 cp --only-show-errors "$saved" "$directory/saved.tfplan" ||
       fail "The plan of this run is gone: it was applied already, or a week has passed. Plan again"
     {
-      echo "## Applying the plan of $deployment in $environment"
+      echo "## Applying the plan of $deployment"
       echo
       show
     } >>"$summary"
@@ -198,6 +196,7 @@ case "$action" in
     aws s3 rm --only-show-errors "$saved"
     if [ "$deployment" = eks-app ] && grep -q kubernetes_namespace <<<"$(destroyed)"; then
       # The cluster deletes the volumes on its own, a little later.
+      cluster="$(cluster_name)"
       KUBECONFIG="$(mktemp)"
       export KUBECONFIG
       aws eks update-kubeconfig --name "$cluster" >/dev/null

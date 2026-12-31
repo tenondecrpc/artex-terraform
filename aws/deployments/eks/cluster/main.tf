@@ -1,5 +1,6 @@
 locals {
-  name_prefix = "${var.project_name}-eks-${var.environment}"
+  settings    = yamldecode(file("${path.module}/../../../settings.yaml"))
+  name_prefix = "${local.settings.project_name}-eks-${local.settings.environment}"
 }
 
 module "network" {

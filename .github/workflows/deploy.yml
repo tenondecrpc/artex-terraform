@@ -1,6 +1,6 @@
 name: Deploy
 # How each run looks in the list.
-run-name: "${{ inputs.action }}: ${{ inputs.deployment }} in ${{ inputs.environment }}"
+run-name: "${{ inputs.action }}: ${{ inputs.deployment }}"
 
 # Deploys what is in aws/deployments. Somebody starts it by hand, it plans, and it waits:
 # when a reviewer approves, it applies that same plan. It enters AWS with OIDC, as a role
@@ -21,19 +21,14 @@ on:
         options: [ec2, eks-cluster, eks-app]
         default: ec2
         required: true
-      environment:
-        description: "Environment (dev, unless you have a second copy)"
-        type: string
-        default: dev
-        required: true
 
 permissions:
   contents: read
 
-# One run at a time in each environment, also while it waits for an approval: nobody
-# approves a plan that another run has made old.
+# One run at a time, also while it waits for an approval: nobody approves a plan that
+# another run has made old.
 concurrency:
-  group: deploy-${{ inputs.environment }}
+  group: deploy
   cancel-in-progress: false
 
 defaults:
@@ -42,7 +37,6 @@ defaults:
 
 env:
   DEPLOYMENT: ${{ inputs.deployment }}
-  ENVIRONMENT: ${{ inputs.environment }}
 
 jobs:
   # A job of its own: none of these tools runs where there is access to AWS.
@@ -67,7 +61,7 @@ jobs:
           STATE_BUCKET: ${{ secrets.STATE_BUCKET }}
           GH_TOKEN: ${{ github.token }}
           REPOSITORY_WITH_IDS: ${{ github.repository_owner }}@${{ github.repository_owner_id }}/${{ github.event.repository.name }}@${{ github.repository_id }}
-        run: ./scripts/deploy.sh check "$ACTION" "$DEPLOYMENT" "$ENVIRONMENT"
+        run: ./scripts/deploy.sh check "$ACTION" "$DEPLOYMENT"
       - run: sudo ./scripts/install-ci-tools.sh
       - run: ./scripts/check.sh
 
@@ -101,20 +95,18 @@ jobs:
       - name: Open the API of the cluster to this machine
         id: open
         if: inputs.deployment == 'eks-app'
-        run: ./scripts/deploy.sh open "$DEPLOYMENT" "$ENVIRONMENT"
+        run: ./scripts/deploy.sh open "$DEPLOYMENT"
       - name: Plan
         id: plan
         env:
           ACTION: ${{ inputs.action }}
-          # Optional: what terraform.tfvars has on a workstation, for this environment. To
-          # choose it by name, GitHub gives this job every secret of the repository: keep
-          # none that gives access to something.
-          TFVARS: ${{ secrets[format('TFVARS_{0}', inputs.environment)] }}
-        run: ./scripts/deploy.sh "$ACTION" "$DEPLOYMENT" "$ENVIRONMENT"
+          # Optional: what terraform.tfvars has on a workstation.
+          TFVARS: ${{ secrets.TFVARS }}
+        run: ./scripts/deploy.sh "$ACTION" "$DEPLOYMENT"
       # Also when the run fails or somebody cancels it.
       - name: Close the API of the cluster
         if: always() && steps.open.outcome != 'skipped'
-        run: ./scripts/deploy.sh close "$DEPLOYMENT" "$ENVIRONMENT"
+        run: ./scripts/deploy.sh close "$DEPLOYMENT"
 
   apply:
     name: Apply
@@ -147,9 +139,9 @@ jobs:
       - name: Open the API of the cluster to this machine
         id: open
         if: inputs.deployment == 'eks-app'
-        run: ./scripts/deploy.sh open "$DEPLOYMENT" "$ENVIRONMENT"
+        run: ./scripts/deploy.sh open "$DEPLOYMENT"
       - name: Apply the plan that was approved
-        run: ./scripts/deploy.sh apply "$DEPLOYMENT" "$ENVIRONMENT"
+        run: ./scripts/deploy.sh apply "$DEPLOYMENT"
       - name: Close the API of the cluster
         if: always() && steps.open.outcome != 'skipped'
-        run: ./scripts/deploy.sh close "$DEPLOYMENT" "$ENVIRONMENT"
+        run: ./scripts/deploy.sh close "$DEPLOYMENT"

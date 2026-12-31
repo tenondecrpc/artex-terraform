@@ -30,7 +30,7 @@ locals {
   cluster_auth = {
     api_version = "client.authentication.k8s.io/v1"
     command     = "aws"
-    args        = ["eks", "get-token", "--region", var.region, "--cluster-name", var.cluster_name]
+    args        = ["eks", "get-token", "--region", var.region, "--cluster-name", local.cluster_name]
   }
 }
 

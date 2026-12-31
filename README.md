@@ -84,16 +84,11 @@ To deploy it from GitHub, and approve each change with a button, see
 What ARTEX sees of the tested sites goes to the LLM provider that you configure. Check that your
 company allows it.
 
-## Environment
-
-One ARTEX tests as many websites as you want, so there is one environment, `dev`, and you do not have
-to set it. For a second copy, or to keep the state in a bucket, see
-[docs/environments.md](docs/environments.md).
-
 ## More
 
 - [Architecture and decisions](docs/architecture.md)
 - [Deploy from GitHub Actions](docs/github-actions.md)
+- [Where the Terraform state is](docs/state.md)
 - [Contributing](CONTRIBUTING.md)
 - [Security](SECURITY.md)
 

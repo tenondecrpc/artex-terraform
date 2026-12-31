@@ -65,7 +65,7 @@ check_access() {
   }
   # These give no access: they are secrets so that GitHub hides them in public logs.
   if git grep --untracked -nIw -e secrets -- .github/workflows |
-    sed -E "s/secrets\.(AWS_ACCOUNT_ID|STATE_BUCKET) //g; s/secrets\[format\('TFVARS_\{0\}', inputs\.environment\)\]//g" |
+    sed -E 's/secrets\.(AWS_ACCOUNT_ID|STATE_BUCKET|TFVARS) //g' |
     grep -w secrets; then
     echo "  ^ GitHub stores nothing that gives access: it enters a cloud with OIDC"
     broken=1

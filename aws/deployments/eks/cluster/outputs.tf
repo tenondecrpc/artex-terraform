@@ -4,7 +4,7 @@ output "egress_ip" {
 }
 
 output "cluster_name" {
-  description = "Name of the cluster: the cluster_name of ../app."
+  description = "Name of the cluster."
   value       = module.cluster.cluster_name
 }
 

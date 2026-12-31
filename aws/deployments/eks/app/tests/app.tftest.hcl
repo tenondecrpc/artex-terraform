@@ -29,11 +29,15 @@ mock_provider "kubernetes" {}
 
 variables {
   aws_account_id = "111111111111"
-  cluster_name   = "artex-test"
 }
 
 run "no_task_reaches_the_cluster" {
   command = plan
+
+  assert {
+    condition     = local.cluster_name == "artex-eks-dev"
+    error_message = "It must be the name that ../cluster gives to the cluster."
+  }
 
   assert {
     condition     = yamldecode(helm_release.this.values[0]).sandbox.clusterCIDRs == ["10.90.0.0/16", "172.20.0.0/16"]

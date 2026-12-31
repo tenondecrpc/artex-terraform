@@ -51,10 +51,9 @@ You need to administer the AWS account. Use one that is only for ARTEX.
    | `STATE_BUCKET` | Secret | `StateBucket` |
    | `AWS_REGION` | Variable | `Region` |
 
-6. **For EKS, or to change a value** of `terraform.tfvars.example`, create one more secret for that
-   environment, such as `TFVARS_DEV`, with the same lines that `terraform.tfvars` would have. Leave out
-   the account, the Region, the environment, and `cluster_name`. Do not change `project_name`: the
-   permissions are for `artex`. EKS needs these two:
+6. **For EKS, or to change a value** of `terraform.tfvars.example`, create one more secret, `TFVARS`, with
+   the same lines that `terraform.tfvars` would have, and without the account and the Region. It is one
+   for every deployment. EKS needs these two:
 
    ```hcl
    admin_cidrs     = ["203.0.113.10/32"]                                # your public address
@@ -66,13 +65,13 @@ You need to administer the AWS account. Use one that is only for ARTEX.
 
 ## Use it
 
-1. Start `Deploy` with the action `plan` and a deployment. Leave the environment as `dev`.
+1. Start `Deploy` with the action `plan` and a deployment.
 2. Read the plan in the summary of the run. It says first what it destroys or replaces.
 3. In that same page, **Review deployments → Approve and deploy** applies that plan, and not a new
    one. **Reject** leaves AWS as it is.
 
-A plan waits for a week. While it waits, the next run in that environment waits too, so reject what
-you will not apply. If there is nothing to change, nothing asks for your approval.
+A plan waits for a week. While it waits, the next run waits too, so reject what you will not
+apply. If there is nothing to change, nothing asks for your approval.
 
 For EKS, deploy `eks-cluster` first and `eks-app` after. To remove everything, use `plan-destroy`: in
 EKS, `eks-app` first. A plan that replaces what holds the data of ARTEX is refused, because every
@@ -84,10 +83,10 @@ commands that it asks for are in the summary of the run. The address that the ta
 there, and this shows it:
 
 ```bash
-aws s3 cp s3://<StateBucket>/artex/ec2/dev.tfstate - | jq -r .outputs.egress_ip.value
+aws s3 cp s3://<StateBucket>/artex/ec2.tfstate - | jq -r .outputs.egress_ip.value
 ```
 
-In EKS, it is in `artex/eks-cluster/dev.tfstate`.
+In EKS, it is in `artex/eks-cluster.tfstate`.
 
 If you delete the stack `artex-github`, its bucket stays, because without the state Terraform forgets
 what it created. The name is taken from then on, so to create the stack again, first remove everything

@@ -19,7 +19,7 @@ From your computer, you need Terraform 1.12 or later, git, the AWS CLI, and `kub
    terraform apply
    ```
 
-2. ARTEX, with the `cluster_name` output of the first part:
+2. ARTEX:
 
    ```bash
    cd ../app

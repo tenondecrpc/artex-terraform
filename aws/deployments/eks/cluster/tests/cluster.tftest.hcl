@@ -22,6 +22,6 @@ run "plans_with_the_defaults" {
 
   assert {
     condition     = output.cluster_name == "artex-eks-dev"
-    error_message = "EC2 and EKS must not use the same names: both fit in one account. scripts/deploy.sh also uses this one."
+    error_message = "EC2 and EKS must not use the same names: both fit in one account. ../app also uses this one."
   }
 }

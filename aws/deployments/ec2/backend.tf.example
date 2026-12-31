@@ -1,5 +1,5 @@
 # Remote state. Copy this file to backend.tf, and pass the rest when you run
-# terraform init: see docs/environments.md.
+# terraform init: see docs/state.md.
 terraform {
   backend "s3" {
     encrypt      = true

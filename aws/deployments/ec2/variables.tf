@@ -14,28 +14,6 @@ variable "region" {
   default     = "us-east-1"
 }
 
-variable "project_name" {
-  description = "First part of every resource name."
-  type        = string
-  default     = "artex"
-
-  validation {
-    condition     = can(regex("^[a-z][a-z0-9-]{1,18}[a-z0-9]$", var.project_name))
-    error_message = "project_name must have 3 to 20 lowercase letters, digits, or hyphens, and start with a letter."
-  }
-}
-
-variable "environment" {
-  description = "Last part of the prefix of every resource, as in artex-ec2-dev. Change it only for a second copy of ARTEX: see docs/environments.md."
-  type        = string
-  default     = "dev"
-
-  validation {
-    condition     = can(regex("^[a-z][a-z0-9]{1,9}$", var.environment))
-    error_message = "environment must have 2 to 10 lowercase letters or digits, and start with a letter."
-  }
-}
-
 variable "vpc_cidr" {
   description = "Range of the new VPC, a /16. It must not overlap a private network that ARTEX has to reach."
   type        = string

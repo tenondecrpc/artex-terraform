@@ -14,11 +14,6 @@ variable "region" {
   default     = "us-east-1"
 }
 
-variable "cluster_name" {
-  description = "Name of the cluster: the cluster_name output of ../cluster."
-  type        = string
-}
-
 variable "sandbox_volume_size_gb" {
   description = "Size of the volume with the workspaces of the tasks."
   type        = number
