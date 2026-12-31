@@ -123,8 +123,9 @@ tell a company that somebody may be testing it. If you cannot show that, deploy 
 - **It changes nothing without your approval.** AWS gives the role that applies only to
   a job in the environment `aws`. Whoever administers the repository can take the reviewers out of
   that environment, so be careful with who does.
-- **It cannot open the instance of EC2.** It can only add an inbound rule to the group that EKS makes for
-  a cluster, which has no public address.
+- **It cannot add an inbound rule to the group of the EC2 instance**, whatever the plan says: only to the
+  group that EKS makes for a cluster. That stops a mistake, and not somebody who takes the role over, who
+  could put the instance in the group of a cluster, or its disk in another instance.
 - **It cannot give the API of a cluster a public address**: AWS refuses it, whatever the plan says.
 - **It enters the cluster through [the same tunnel](eks.md#the-tunnel) as people**, with its own role, and
   only while it plans or applies what is inside: installing ARTEX and upgrading it happens in there. Its
@@ -135,8 +136,8 @@ tell a company that somebody may be testing it. If you cannot show that, deploy 
   creates have a ceiling, `artex-boundary`, that it cannot change. The ones of a cluster come from the
   stack: it hands them to EKS, and cannot create them, change them, or enter as them.
 - **It only changes and deletes what has the tag `project = artex`**, or a name that starts with
-  `artex-`, or with your `project_name`, except for the rules of security groups and the network interfaces that it can detach. It
-  cannot delete snapshots.
+  `artex-`, or with your `project_name`, with two exceptions: it can detach any network interface, and it
+  can remove the rules of any security group, or put that tag on it. It cannot delete snapshots.
 - **It can create instances, networks, and clusters** in that Region, and what runs in a cluster has
   the policies of AWS that EKS needs, which reach the volumes and network interfaces of the whole
   account. That is the worst that somebody who takes it over can do outside ARTEX, and one more reason
