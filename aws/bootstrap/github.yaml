@@ -273,13 +273,24 @@ Resources:
                   - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com" }
             Action: sts:AssumeRoleWithWebIdentity
             # The repository, its branch, the workflow, and the person. Writing to the
-            # repository is not enough to use this role.
+            # repository is not enough to use this role: any file can have the name of the
+            # workflow, and a push or a comment of that person runs it too, so the file and the
+            # start by hand count as well. AWS has no condition for those two: GitHub puts them
+            # in the sub, once it is told to, as docs/github-actions.md says.
+            # If somebody else runs a run again, the person is still who started it, so deploy.sh
+            # runs no command that a secret can choose. The runs from before that have the name
+            # Deploy: do not trust it again.
             Condition:
               StringEquals:
                 "token.actions.githubusercontent.com:aud": sts.amazonaws.com
-                "token.actions.githubusercontent.com:sub": { Fn::Sub: "repo:${GitHubRepository}:ref:refs/heads/main" }
+                "token.actions.githubusercontent.com:sub":
+                  Fn::Sub:
+                    - "repo:${GitHubRepository}:ref:refs/heads/main:event_name:workflow_dispatch:workflow_ref:${Owner}/${Name}/.github/workflows/deploy.yml@refs/heads/main"
+                    # The same names, without their IDs.
+                    - Owner: { Fn::Select: [0, { Fn::Split: ["@", { Ref: GitHubRepository }] }] }
+                      Name: { Fn::Select: [0, { Fn::Split: ["@", { Fn::Select: [1, { Fn::Split: ["/", { Ref: GitHubRepository }] }] }] }] }
                 "token.actions.githubusercontent.com:actor_id": { Ref: GitHubAdmins }
-                "token.actions.githubusercontent.com:workflow": Deploy
+                "token.actions.githubusercontent.com:workflow": Deploy ARTEX
 
   DeployRole:
     Type: AWS::IAM::Role
@@ -303,10 +314,14 @@ Resources:
             Condition:
               StringEquals:
                 "token.actions.githubusercontent.com:aud": sts.amazonaws.com
-                "token.actions.githubusercontent.com:sub": { Fn::Sub: "repo:${GitHubRepository}:environment:aws" }
+                "token.actions.githubusercontent.com:sub":
+                  Fn::Sub:
+                    - "repo:${GitHubRepository}:environment:aws:event_name:workflow_dispatch:workflow_ref:${Owner}/${Name}/.github/workflows/deploy.yml@refs/heads/main"
+                    - Owner: { Fn::Select: [0, { Fn::Split: ["@", { Ref: GitHubRepository }] }] }
+                      Name: { Fn::Select: [0, { Fn::Split: ["@", { Fn::Select: [1, { Fn::Split: ["/", { Ref: GitHubRepository }] }] }] }] }
                 "token.actions.githubusercontent.com:ref": refs/heads/main
                 "token.actions.githubusercontent.com:actor_id": { Ref: GitHubAdmins }
-                "token.actions.githubusercontent.com:workflow": Deploy
+                "token.actions.githubusercontent.com:workflow": Deploy ARTEX
       Policies:
         - PolicyName: artex-github-deploy-policy
           PolicyDocument:

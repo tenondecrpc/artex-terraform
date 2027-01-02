@@ -31,6 +31,23 @@ run "nobody_reaches_the_credentials" {
   }
 }
 
+# Without permissions_boundary_arn, as who deploys from a computer.
+run "the_role_reads_no_parameters" {
+  command = plan
+
+  assert {
+    condition     = aws_iam_role.this.permissions_boundary == null && aws_iam_role_policy.no_parameters.role == aws_iam_role.this.name
+    error_message = "The role must lose the parameters also without a ceiling."
+  }
+
+  assert {
+    condition = jsondecode(aws_iam_role_policy.no_parameters.policy).Statement == [
+      { Effect = "Deny", Action = "ssm:GetParameter*", Resource = "*" }
+    ]
+    error_message = "Whoever takes over the instance could read the secrets of the account in Parameter Store."
+  }
+}
+
 run "the_disks_are_encrypted" {
   command = plan
 

@@ -97,7 +97,7 @@ check_access() {
     broken=1
   }
   # What changes AWS waits for an approval, in the environment that AWS trusts.
-  [ "$(sed -nE 's/^    environment: ([a-z]+).*/\1/p' .github/workflows/deploy.yml)" = "$(sed -nE 's/.*:environment:([a-z]+)" .*/\1/p' aws/bootstrap/github.yaml)" ] || {
+  [ "$(sed -nE 's/^    environment: ([a-z]+).*/\1/p' .github/workflows/deploy.yml)" = "$(sed -nE 's/.*:environment:([a-z]+):.*/\1/p' aws/bootstrap/github.yaml)" ] || {
     echo "The environment of deploy.yml is not the one that aws/bootstrap/github.yaml trusts"
     broken=1
   }

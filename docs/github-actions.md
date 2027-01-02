@@ -10,21 +10,21 @@ It is optional. Without this setup, GitHub only checks the code.
 | Workflow | Starts with | What it does | Access to AWS |
 | --- | --- | --- | --- |
 | `Check` | A pull request, or a push to `main` | `scripts/check.sh` | None |
-| `Deploy`, first part | By hand, on `main`, by the people you name | Plans, and shows the plan | `artex-github-plan-role`, which reads |
-| `Deploy`, second part | **Your approval of that plan** | Applies that same plan | `artex-github-deploy-role` |
+| `Deploy ARTEX`, first part | By hand, on `main`, by the people you name | Plans, and shows the plan | `artex-github-plan-role`, which reads |
+| `Deploy ARTEX`, second part | **Your approval of that plan** | Applies that same plan | `artex-github-deploy-role` |
 
 ## Set it up
 
 You need to administer the AWS account. Use one that is only for ARTEX.
 
 1. **Have a public repository**: this one, or a fork. GitHub only has the approval button in public
-   repositories, or in private ones with its Enterprise plan. Without it, `Deploy` refuses to run.
+   repositories, or in private ones with its Enterprise plan. Without it, `Deploy ARTEX` refuses to run.
 
 2. **Create the button.** In your repository, **Settings → Environments → New environment**, with the
    name `aws`. Turn on **Required reviewers**, add yourself, and save. If nobody else reviews, leave
    **Prevent self-review** off.
 
-3. **Start `Deploy` once**, in the **Actions** tab. It stops before it enters AWS, and its summary has
+3. **Start `Deploy ARTEX` once**, in the **Actions** tab. It stops before it enters AWS, and its summary has
    the two values that the next step asks for: your repository and your user, with their IDs. AWS
    compares the IDs because a name can be given to somebody else.
 
@@ -43,7 +43,27 @@ You need to administer the AWS account. Use one that is only for ARTEX.
    If the account has the identity provider of GitHub already, add `GitHubProvider=existing`. If you
    change `project_name`, add it too, such as `ProjectName=security`, and put it in `TFVARS_DEV` below.
 
-5. **Copy the outputs of the stack** to **Settings → Secrets and variables → Actions**. The secrets
+   **If your stack is from when the workflow was named `Deploy`, update it** with the file of now. Until
+   then `Deploy ARTEX` cannot enter AWS, and the old runs still can: somebody who only writes to the
+   repository could run one again, and make it run a command of theirs. After the update AWS refuses
+   the old runs, also the ones that wait for an approval: start a new one.
+
+5. **Make GitHub say how a run started, and from which file.** AWS only trusts `deploy.yml`, started by
+   hand, and the token of GitHub does not say so in what AWS compares until you set it. Whoever
+   administers the repository does it once, with the [GitHub CLI](https://cli.github.com):
+
+   ```bash
+   gh api --method PUT repos/<owner>/<name>/actions/oidc/customization/sub \
+     -F use_default=false -F use_immutable_subject=true \
+     -f 'include_claim_keys[]=repo' -f 'include_claim_keys[]=context' \
+     -f 'include_claim_keys[]=event_name' -f 'include_claim_keys[]=workflow_ref'
+   ```
+
+   The order counts. Without this, or with a stack from before this step, AWS refuses every run: if you
+   have that stack, update it with step 4 too. It changes the token of every workflow of the repository,
+   so if another one enters a cloud, change what that cloud trusts.
+
+6. **Copy the outputs of the stack** to **Settings → Secrets and variables → Actions**. The secrets
    give no access to anything: they are secrets so that GitHub hides them in the logs.
 
    | Name | Kind | Output |
@@ -52,7 +72,7 @@ You need to administer the AWS account. Use one that is only for ARTEX.
    | `STATE_BUCKET` | Secret | `StateBucket` |
    | `AWS_REGION` | Variable | `Region` |
 
-6. **For EKS, or to change a value** of
+7. **For EKS, or to change a value** of
    [`terraform.tfvars.example`](../aws/environments/dev/terraform.tfvars.example), create one more
    secret, `TFVARS_DEV`, with the same lines that `terraform.tfvars` would have, and without the
    account and the Region. Without it, GitHub deploys EC2. EKS needs these:
@@ -68,7 +88,7 @@ You need to administer the AWS account. Use one that is only for ARTEX.
 
 ## Use it
 
-1. Start `Deploy` with the action `plan`. What it deploys is what `ec2_enabled` and
+1. Start `Deploy ARTEX` with the action `plan`. What it deploys is what `ec2_enabled` and
    `eks_enabled` say: only EC2, unless `TFVARS_DEV` says something else.
 2. Read the plan in the summary of the run. It says first what it destroys or replaces.
 3. In that same page, **Review deployments → Approve and deploy** applies that plan, and not a new
@@ -82,13 +102,13 @@ same happens later with a plan that changes the cluster. The summary says when s
 the next run.
 
 EKS cannot change the roles of a cluster that exists, and the ones that GitHub uses come from the stack.
-If the cluster was created from a computer, or with a stack that did not have them yet, `Deploy` refuses
+If the cluster was created from a computer, or with a stack that did not have them yet, `Deploy ARTEX` refuses
 the plan, because it would replace the cluster. Remove it first, from where it was created and before you
 update the stack.
 
 To change the version of ARTEX, change the `default` of `artex_version` in
 [`variables.tf`](../aws/environments/dev/variables.tf), also from the page of GitHub, and start
-`Deploy`. Read first how to upgrade in the guide of [EC2](ec2.md#upgrade-artex) or
+`Deploy ARTEX`. Read first how to upgrade in the guide of [EC2](ec2.md#upgrade-artex) or
 [EKS](eks.md#upgrade-artex). A version in `TFVARS_DEV` wins over that one.
 
 To remove everything, use `plan-destroy`. It keeps no copy of the data, unless `keep_final_snapshot` was
@@ -113,9 +133,10 @@ that you deployed, and then empty and delete that bucket.
 
 ## What anybody can see
 
-The runs of a public repository are public. `Deploy` hides the account and every public address, and
-it keeps the plans in your bucket, not in GitHub. The rest can be read: that you run ARTEX, when you
-deploy it, its size, and the names and IDs of its resources. None of that opens a way in, but it does
+The runs of a public repository are public. `Deploy ARTEX` hides the account, every public address, and
+the unique IDs of IAM, because AWS turns the one of a role into the account. It keeps the plans in your
+bucket, not in GitHub. The rest can be read: that you run ARTEX, when you deploy it, its size, and the
+names and the other IDs of its resources. None of that opens a way in, but it does
 tell a company that somebody may be testing it. If you cannot show that, deploy from your computer.
 
 ## What GitHub can do in your account
@@ -144,4 +165,6 @@ tell a company that somebody may be testing it. If you cannot show that, deploy 
   to use an account of its own.
 
 **Whoever writes to `main` decides what the next run does**, also when somebody else starts it. Give
-write access only to people who may deploy, and read what changed before you approve.
+write access only to people who may deploy, and read what changed before you approve. Whoever writes to
+the repository can also change its secrets, or run again what you started. That can change what a plan
+says, but not make a run execute a command of theirs, or apply another plan than the one you approved.

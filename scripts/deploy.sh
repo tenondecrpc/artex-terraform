@@ -2,6 +2,7 @@
 # What .github/workflows/deploy.yml runs. An environment is a folder of aws/environments.
 # Usage:
 #   deploy.sh check <action> <environment>  says what is missing or wrong
+#   deploy.sh hide <role>                   keeps the ID of that role out of the log of the job
 #   deploy.sh plan <environment>            saves a plan, and shows it
 #   deploy.sh plan-destroy <environment>    the same, to remove everything
 #   deploy.sh apply <environment>           applies the plan of this same run
@@ -17,9 +18,11 @@ fail() {
 
 # Anybody can read the runs of a public repository, and Terraform writes the account and
 # the public addresses in many places. The private ranges stay: the code has them too.
+# The unique IDs of IAM go too: AWS turns the one of a role into its ARN, with the account.
 redact() {
   perl -pe 'BEGIN { $| = 1 }
     s/\Q$ENV{AWS_ACCOUNT_ID}\E/[account]/g;
+    s/\bA(?:ROA|IDA|IPA|NPA)[A-Z0-9]{16,}/[id]/g;
     s/(?<![\d.])(?!0\.0\.0\.0|10\.|127\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|192\.168\.)(?:\d{1,3}\.){3}\d{1,3}(?!\d|\.\d)/[address]/g;
     s/\bec2-\d+-\d+-\d+-\d+\b/[address]/g'
 }
@@ -49,9 +52,28 @@ check() {
   [ -e "aws/environments/$environment/versions.tf" ] || fail "There is no environment $environment in aws/environments"
 }
 
+# The action that enters AWS writes the unique ID of its role in the log, where redact does not
+# reach. This asks AWS for that ID first, and GitHub hides it in the rest of the job.
+hide() {
+  local role="$1" token id
+  token="$(curl -sSf --retry 3 --max-time 30 -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN:?}" \
+    "${ACTIONS_ID_TOKEN_REQUEST_URL:?}&audience=sts.amazonaws.com" | jq -er .value)"
+  echo "::add-mask::$token"
+  # Only the ID: the credentials of this answer are not used, and not written.
+  id="$(aws sts assume-role-with-web-identity --role-arn "arn:aws:iam::${AWS_ACCOUNT_ID:?}:role/$role" \
+    --role-session-name "github-${GITHUB_RUN_ID:?}" --web-identity-token "$token" \
+    --query AssumedRoleUser.AssumedRoleId --output text)"
+  [[ "$id" =~ ^(AROA[A-Z0-9]+): ]] || fail "AWS did not give the ID of the role $role, so the log would show it"
+  echo "::add-mask::${BASH_REMATCH[1]}"
+}
+
 action="${1:-}"
 if [ "$action" = check ]; then
   check "${2:-}" "${3:-}"
+  exit
+fi
+if [ "$action" = hide ]; then
+  hide "${2:?}"
   exit
 fi
 
@@ -73,7 +95,7 @@ planned() {
 # What the plan destroys or replaces, by its address.
 destroyed() {
   # shellcheck disable=SC2016 # The backticks are of Markdown.
-  planned -r '.resource_changes[]? | select(.change.actions | index("delete")) | "- `\(.address)`"'
+  planned -r '.resource_changes[]? | select(.change.actions | index("delete")) | "- `\(.address)`"' | redact
 }
 # changes <module>: says true if the plan changes something of it.
 changes() {
@@ -86,11 +108,22 @@ show() {
   printf '```\n'
 }
 
+# Tells if the saved plan, or its values, changed in the bucket, where the role of a plan can
+# write, or if a secret says another bucket now. One digest for the two files: everybody can
+# read it, and from one of the values alone somebody could guess the account.
+digest() {
+  sha256sum "$root/saved.tfplan" "$values" | sha256sum | cut -d ' ' -f 1
+}
+
 # Brings the API of the cluster, which has no public address, to this machine until the
 # script ends. It is what a person does with eks_tunnel_command.
 open() {
-  local command tunnel log="${RUNNER_TEMP:?}/tunnel.log" deadline=$((SECONDS + 60))
+  local command pattern tunnel log="${RUNNER_TEMP:?}/tunnel.log" deadline=$((SECONDS + 60))
   command="$(terraform -chdir="$root" output -raw eks_tunnel_command)"
+  # Whoever writes to the repository can change its secrets, and with them the state that is
+  # read here. It fills the blanks of this command, and never brings another one.
+  pattern='^aws ssm start-session --region [a-z]+(-[a-z0-9]+)+ --target i-[0-9a-f]+ --document-name AWS-StartPortForwardingSessionToRemoteHost --parameters host=[A-Za-z0-9.-]+,portNumber=443,localPortNumber=[0-9]+$'
+  [[ "$command" =~ $pattern ]] || fail "The eks_tunnel_command of the state is not the one that outputs.tf writes, so it did not run"
   read -ra tunnel <<<"$command"
   "${tunnel[@]}" >"$log" 2>&1 &
   # The plugin of Session Manager ends the session when it is interrupted.
@@ -146,6 +179,9 @@ if [ "$action" = apply ]; then
   if ! aws s3 cp --only-show-errors "$saved" "$root/saved.tfplan" || ! aws s3 cp --only-show-errors "$saved.tfvars" "$values"; then
     fail "The plan of this run is gone: it was applied already, or a week has passed. Plan again"
   fi
+  # Before Terraform reads any of the two: a plan can run commands.
+  [ "$(digest)" = "${PLAN_DIGEST:?}" ] ||
+    fail "The plan in the bucket is not the one that was approved: somebody changed it. Nothing was applied"
 else
   printf '%s\n' "${TFVARS:-}" >"$values"
 fi
@@ -187,13 +223,15 @@ case "$action" in
         # GitHub creates the cluster, so without this nobody else could enter it.
         fail "Write admin_role_arns in the secret TFVARS_$environment: see docs/github-actions.md"
       elif [ "$cluster_changes" = true ]; then
-        rest="**What is inside the cluster is not in this plan.** After you apply it, start \`Deploy\` again for the rest."
+        rest="**What is inside the cluster is not in this plan.** After you apply it, start \`Deploy ARTEX\` again for the rest."
       else
         open
         plan
       fi
       refuse_to_lose_data
     fi
+    # Before the plan is shown, so that it is the digest of what the reviewer reads.
+    digest="$(digest)"
     lost="$(destroyed)"
     {
       echo "## $action of $environment: $(planned -r '[(.variables | select(.ec2_enabled.value) | "EC2"), (.variables | select(.eks_enabled.value) | "EKS")] | join(" and ")')"
@@ -207,11 +245,14 @@ case "$action" in
     applyable="$(planned .applyable)"
     if [ "$applyable" != true ]; then
       echo "**There is nothing to apply.**" | tee -a "$summary"
+      # Said here because GitHub also takes outputs from the log, which shows texts of the state.
+      echo "saved=false" >>"${GITHUB_OUTPUT:-/dev/null}"
       exit
     fi
     aws s3 cp --only-show-errors "$values" "$saved.tfvars"
     aws s3 cp --only-show-errors "$root/saved.tfplan" "$saved"
-    echo "saved=true" >>"${GITHUB_OUTPUT:-/dev/null}"
+    # Through GitHub, and not the bucket: whoever changes the plan there cannot change this.
+    printf 'saved=true\ndigest=%s\n' "$digest" >>"${GITHUB_OUTPUT:-/dev/null}"
     printf '\n**To apply this plan, approve it in this same page: Review deployments.** It counts for a week.\n' >>"$summary"
     ;;
   apply)

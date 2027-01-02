@@ -28,7 +28,7 @@ what was not tried in a real account.
 
 ## Never, unless the person asks for it
 
-- Run `terraform apply`, `terraform destroy`, or the `Deploy` workflow. They cost money, and can delete
+- Run `terraform apply`, `terraform destroy`, or the `Deploy ARTEX` workflow. They cost money, and can delete
   findings that have no copy.
 - Commit or push.
 - Print or copy what is in `terraform.tfvars`, the state, or a plan: they have the real account.

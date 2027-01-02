@@ -1,10 +1,13 @@
-name: Deploy
+name: Deploy ARTEX
 # How each run looks in the list.
 run-name: "${{ inputs.action }}: ${{ inputs.environment }}"
 
 # Deploys one of aws/environments. Somebody starts it by hand, it plans, and it waits: when a
 # reviewer approves, it applies that same plan. It enters AWS with OIDC, as a role that
-# trusts this workflow by its name. See docs/github-actions.md.
+# trusts only this file, with this name, started by hand. See docs/github-actions.md.
+#
+# Whoever writes to the repository can change a secret, and run again what somebody else
+# started: AWS still sees who started it. So no job runs a command that a secret can choose.
 
 on:
   workflow_dispatch:
@@ -79,6 +82,7 @@ jobs:
       id-token: write
     outputs:
       saved: ${{ steps.plan.outputs.saved }}
+      digest: ${{ steps.plan.outputs.digest }}
     env:
       AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
       AWS_REGION: ${{ vars.AWS_REGION }}
@@ -88,6 +92,9 @@ jobs:
         with:
           persist-credentials: false
       - run: sudo ./scripts/install-ci-tools.sh terraform
+      # Before the next step, which writes that ID in the log: AWS turns it into the account.
+      - name: Hide the ID of the role
+        run: ./scripts/deploy.sh hide artex-github-plan-role
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/artex-github-plan-role
@@ -124,6 +131,9 @@ jobs:
         with:
           persist-credentials: false
       - run: sudo ./scripts/install-ci-tools.sh terraform
+      # As in the plan: the next step writes that ID in the log.
+      - name: Hide the ID of the role
+        run: ./scripts/deploy.sh hide artex-github-deploy-role
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/artex-github-deploy-role
@@ -131,4 +141,6 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
           mask-aws-account-id: true
       - name: Apply the plan that was approved
+        env:
+          PLAN_DIGEST: ${{ needs.plan.outputs.digest }}
         run: ./scripts/deploy.sh apply "$ENVIRONMENT"

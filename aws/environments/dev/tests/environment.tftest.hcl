@@ -230,7 +230,18 @@ run "github_cannot_give_itself_more" {
   }
 
   assert {
-    condition     = strcontains(split("  DeployRole:", file("${path.module}/../../bootstrap/github.yaml"))[1], ":sub\": { Fn::Sub: \"repo:$${GitHubRepository}:environment:aws\" }")
+    condition     = startswith(var.github.DeployRole.Properties.AssumeRolePolicyDocument.Statement[0].Condition.StringEquals["token.actions.githubusercontent.com:sub"]["Fn::Sub"][0], "repo:$${GitHubRepository}:environment:aws:")
     error_message = "The role that changes AWS must need an approval in GitHub."
+  }
+
+  # The name of a workflow is free text, and a push or a comment runs one too.
+  assert {
+    condition = alltrue(flatten([
+      for role in ["PlanRole", "DeployRole"] : [
+        for statement in var.github[role].Properties.AssumeRolePolicyDocument.Statement :
+        endswith(statement.Condition.StringEquals["token.actions.githubusercontent.com:sub"]["Fn::Sub"][0], ":event_name:workflow_dispatch:workflow_ref:$${Owner}/$${Name}/.github/workflows/deploy.yml@refs/heads/main")
+      ]
+    ]))
+    error_message = "AWS may only trust deploy.yml, and only when somebody starts it by hand."
   }
 }

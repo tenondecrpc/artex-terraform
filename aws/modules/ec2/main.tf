@@ -63,6 +63,22 @@ resource "aws_iam_role_policy_attachment" "session_manager" {
   policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
 
+# That policy of AWS also reads every parameter of the account, with its secrets.
+# Session Manager does not need them.
+resource "aws_iam_role_policy" "no_parameters" {
+  name = "${var.name_prefix}-no-parameters-policy"
+  role = aws_iam_role.this.name
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Deny"
+      Action   = "ssm:GetParameter*"
+      Resource = "*"
+    }]
+  })
+}
+
 resource "aws_iam_instance_profile" "this" {
   name = "${var.name_prefix}-instance-profile"
   role = aws_iam_role.this.name
@@ -112,6 +128,7 @@ resource "aws_instance" "this" {
 
   depends_on = [
     aws_eip.this,
+    aws_iam_role_policy.no_parameters,
     aws_iam_role_policy_attachment.session_manager,
     aws_vpc_security_group_egress_rule.all,
   ]
