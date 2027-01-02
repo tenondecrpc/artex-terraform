@@ -7,8 +7,9 @@ fits your company, fill in one file, and apply it.
 > **Test only what you own or have written permission to test.** ARTEX attacks for real. Read
 > [Before the first test](#before-the-first-test).
 
-> **Status:** the code passes its checks, which use mocks of AWS. It has not been applied to a real
-> account yet. Try it in a test account first.
+> **Status:** EC2 was deployed to a real account, with GitHub Actions, in January 2027. EKS has not been
+> applied to a real account yet: its code only passes the checks, which use mocks of AWS. Try either
+> in a test account first.
 
 ## Choose a deployment
 
