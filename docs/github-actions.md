@@ -90,7 +90,8 @@ You need to administer the AWS account. Use one that is only for ARTEX.
 
 1. Start `Deploy ARTEX` with the action `plan`. What it deploys is what `ec2_enabled` and
    `eks_enabled` say: only EC2, unless `TFVARS_DEV` says something else.
-2. Read the plan in the summary of the run. It says first what it destroys or replaces.
+2. Read the plan in the summary of the run. It says first which commit it is, and what it destroys or
+   replaces.
 3. In that same page, **Review deployments → Approve and deploy** applies that plan, and not a new
    one. **Reject** leaves AWS as it is.
 

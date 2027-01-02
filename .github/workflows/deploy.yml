@@ -52,11 +52,12 @@ jobs:
       actions: read
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Download the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Look at what the run was started with
+      - name: Check the settings and the approval
         env:
           ACTION: ${{ inputs.action }}
           AWS_ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
@@ -65,8 +66,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY_WITH_IDS: ${{ github.repository_owner }}@${{ github.repository_owner_id }}/${{ github.event.repository.name }}@${{ github.repository_id }}
         run: ./scripts/deploy.sh check "$ACTION" "$ENVIRONMENT"
-      - run: sudo ./scripts/install-ci-tools.sh
-      - run: ./scripts/check.sh
+      - name: Install the tools
+        run: sudo ./scripts/install-ci-tools.sh
+      - name: Check the code
+        run: ./scripts/check.sh
         env:
           # TFLint downloads its plugin with it: without a token, GitHub counts the downloads
           # of every machine that shares the address. It only reads.
@@ -88,20 +91,23 @@ jobs:
       AWS_REGION: ${{ vars.AWS_REGION }}
       STATE_BUCKET: ${{ secrets.STATE_BUCKET }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Download the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: sudo ./scripts/install-ci-tools.sh terraform
+      - name: Install Terraform
+        run: sudo ./scripts/install-ci-tools.sh terraform
       # Before the next step, which writes that ID in the log: AWS turns it into the account.
       - name: Hide the ID of the role
         run: ./scripts/deploy.sh hide artex-github-plan-role
-      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+      - name: Enter AWS to read
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/artex-github-plan-role
           role-session-name: github-${{ github.run_id }}
           aws-region: ${{ vars.AWS_REGION }}
           mask-aws-account-id: true
-      - name: Plan
+      - name: Plan, and save it for the approval
         id: plan
         env:
           ACTION: ${{ inputs.action }}
@@ -127,14 +133,17 @@ jobs:
       AWS_REGION: ${{ vars.AWS_REGION }}
       STATE_BUCKET: ${{ secrets.STATE_BUCKET }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Download the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: sudo ./scripts/install-ci-tools.sh terraform
+      - name: Install Terraform
+        run: sudo ./scripts/install-ci-tools.sh terraform
       # As in the plan: the next step writes that ID in the log.
       - name: Hide the ID of the role
         run: ./scripts/deploy.sh hide artex-github-deploy-role
-      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+      - name: Enter AWS to make changes
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/artex-github-deploy-role
           role-session-name: github-${{ github.run_id }}

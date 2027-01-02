@@ -18,13 +18,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Download the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           # Gitleaks reads the whole history.
           fetch-depth: 0
-      - run: sudo ./scripts/install-ci-tools.sh
-      - run: ./scripts/check.sh
+      - name: Install the tools
+        run: sudo ./scripts/install-ci-tools.sh
+      - name: Check the code
+        run: ./scripts/check.sh
         env:
           # TFLint downloads its plugin with it: without a token, GitHub counts the downloads
           # of every machine that shares the address. It only reads.

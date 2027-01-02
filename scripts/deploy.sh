@@ -82,6 +82,8 @@ environment="${2:?}"
 root="aws/environments/$environment"
 # In the bucket, and not in GitHub, where anybody could download it.
 saved="s3://$STATE_BUCKET/plans/$GITHUB_SHA-$GITHUB_RUN_ID.tfplan"
+# What code this is, for who approves: the name of a run started by hand cannot say it.
+commit="Commit [\`${GITHUB_SHA:0:7}\`](https://github.com/${GITHUB_REPOSITORY:?}/commit/$GITHUB_SHA): $(git log -1 --format=%s)"
 
 # What it writes is for everybody to read.
 tf() {
@@ -236,6 +238,8 @@ case "$action" in
     {
       echo "## $action of $environment: $(planned -r '[(.variables | select(.ec2_enabled.value) | "EC2"), (.variables | select(.eks_enabled.value) | "EKS")] | join(" and ")')"
       echo
+      echo "$commit"
+      echo
       echo "**Only a plan: nothing has changed in AWS.**"
       echo
       [ -z "$rest" ] || printf '%s\n\n' "$rest"
@@ -258,6 +262,8 @@ case "$action" in
   apply)
     {
       echo "## Applying the plan of $environment"
+      echo
+      echo "$commit"
       echo
       show
     } >>"$summary"
