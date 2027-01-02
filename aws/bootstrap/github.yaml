@@ -480,11 +480,14 @@ Resources:
                 Condition:
                   StringEquals: { "iam:PermissionsBoundary": { Ref: Boundary } }
                   ArnEquals: { "iam:PolicyARN": { Fn::Sub: "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore" } }
-              # The ones that AWS makes for its own services, the first time.
+              # The ones that AWS makes for its own services, the first time. EKS looks for the one
+              # of its nodes before it exists, and then IAM only has its name, without the path.
               - Sid: CreateServiceRoles
                 Effect: Allow
                 Action: [iam:CreateServiceLinkedRole, iam:GetRole]
-                Resource: { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-service-role/*" }
+                Resource:
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/aws-service-role/*" }
+                  - { Fn::Sub: "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/AWSServiceRoleForAmazonEKSNodegroup" }
               # Whoever can say who enters a role can enter it: only the ones with the ceiling.
               - Sid: ChangeRoles
                 Effect: Allow
