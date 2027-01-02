@@ -64,18 +64,18 @@ variable "environment" {
 variable "artex_version" {
   description = "Version of ARTEX: https://github.com/BaaRai/ARTEX/releases. After changing it, run terraform init and terraform apply. Read first how to upgrade, in docs/ec2.md or docs/eks.md."
   type        = string
-  default     = "0.7.3"
+  default     = "0.7.3.1"
   # Known in terraform init, which downloads the chart of this version.
   const = true
 
   validation {
-    condition     = can(regex("^[0-9]+\\.[0-9]+\\.[0-9]+$", var.artex_version))
-    error_message = "artex_version must be a full version without the v, such as 0.7.3: one that moves would change what runs without a plan."
+    condition     = can(regex("^[0-9]+\\.[0-9]+\\.[0-9]+(\\.[0-9]+)?$", var.artex_version))
+    error_message = "artex_version must be a full version without the v, such as 0.7.3 or 0.7.3.1: one that moves would change what runs without a plan."
   }
 
   # SECURITY.md says why. Raise it when a release fixes something as serious.
   validation {
-    condition     = try(tonumber(format("%d%03d%03d", split(".", var.artex_version)...)) >= 7003, false)
+    condition     = try(tonumber(format("%d%03d%03d", slice(split(".", var.artex_version), 0, 3)...)) >= 7003, false)
     error_message = "artex_version must be 0.7.3 or later: in the versions before it, a tested site can take credentials from ARTEX."
   }
 }

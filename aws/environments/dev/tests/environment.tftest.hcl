@@ -127,6 +127,14 @@ run "accepts_a_later_version" {
   }
 }
 
+run "accepts_a_fix_with_a_fourth_number" {
+  command = plan
+
+  variables {
+    artex_version = "0.7.3.1"
+  }
+}
+
 run "refuses_a_wrong_account" {
   command = plan
 

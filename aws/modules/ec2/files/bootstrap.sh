@@ -83,7 +83,8 @@ EOF
   mv .env.new .env
 fi
 sed -i '/^ARTEX_IMAGE_TAG=/d' .env
-echo "ARTEX_IMAGE_TAG=$ARTEX_VERSION" >>.env
+# With the v, as the release: a version with a fourth number has no image without it.
+echo "ARTEX_IMAGE_TAG=v$ARTEX_VERSION" >>.env
 
 # The profile adds the two images that the runner starts for each task.
 docker compose --profile build-only pull -q

@@ -71,7 +71,8 @@ resource "helm_release" "this" {
   timeout = 900
 
   values = [yamlencode({
-    images         = { tag = var.artex_version }
+    # With the v, as the release: a version with a fourth number has no image without it.
+    images         = { tag = "v${var.artex_version}" }
     existingSecret = kubernetes_secret_v1.this.metadata[0].name
 
     # No scope of a task can open these ranges.

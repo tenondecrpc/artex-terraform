@@ -21,7 +21,7 @@ marks that text as untrusted, but no mark stops a model every time.
 In [CVE-2026-151911](https://nvd.nist.gov/vuln/detail/CVE-2026-151911), a page like that ran commands
 in the panel, beside the credentials of the other tasks. ARTEX closed that way in 0.7.1 and 0.7.2, and
 0.7.3 fixes another critical one, which took the credentials of the task itself. That is why this
-repository installs 0.7.3, and refuses anything older.
+repository refuses anything older than 0.7.3.
 
 What is left: a page can still trick the agent into running commands in the container of its own
 task, and into misusing what that task knows. So:

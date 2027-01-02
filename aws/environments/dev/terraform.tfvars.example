@@ -9,7 +9,7 @@ eks_enabled = false
 
 # The version of ARTEX, on both: https://github.com/BaaRai/ARTEX/releases. To change it,
 # read first how to upgrade, in docs/ec2.md or docs/eks.md.
-artex_version = "0.7.3"
+artex_version = "0.7.3.1"
 
 # The name of every resource starts with these, such as artex-ec2-dev. Change them only
 # before the first deployment, because Terraform replaces what changes its name.
