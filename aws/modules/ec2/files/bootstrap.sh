@@ -88,7 +88,10 @@ echo "ARTEX_IMAGE_TAG=v$ARTEX_VERSION" >>.env
 
 # The profile adds the two images that the runner starts for each task.
 docker compose --profile build-only pull -q
-docker compose up -d
+# A new instance finds the containers of the one before on the data volume, but not their
+# layers, which Docker keeps on the disk of the system: they cannot start, so all are made
+# again. What they store is in volumes, and stays.
+docker compose up -d --force-recreate
 
 for _ in $(seq 60); do
   if curl -fsS http://127.0.0.1:8787/api/health; then
