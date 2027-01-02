@@ -143,10 +143,13 @@ aws logs describe-log-groups --log-group-name-prefix /aws/eks/artex-eks-dev/ --q
 `aws ec2 delete-volume --volume-id <ID>` and `aws logs delete-log-group --log-group-name <name>` delete
 them.
 
-If you also have EC2, and want to keep it, run
-`terraform destroy -target=module.eks_app -target=module.eks -target='module.networking["eks"]'`, and
-**after that** set `eks_enabled = false`. The other way around, Terraform no longer knows how to
-enter the cluster, and stops with an error.
+If you also have EC2, and want to keep it, do it in this order:
+
+1. `terraform destroy -target=module.eks_app -target=module.eks`. Read the plan: nothing in it starts
+   with `module.ec2`. **Do not add `module.networking`**: Terraform would delete EC2 too, with its data.
+2. Set `eks_enabled = false`, and run `terraform apply`, which removes the network of the cluster.
+
+The other way around, Terraform no longer knows how to enter the cluster, and stops with an error.
 
 ## If something fails
 

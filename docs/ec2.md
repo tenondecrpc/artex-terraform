@@ -80,9 +80,9 @@ The snapshots that you took before an upgrade stay too. This shows them, and
 aws ec2 describe-snapshots --owner-ids self --filters Name=tag:project,Values=artex --query "Snapshots[].SnapshotId"
 ```
 
-If you also have EKS, and want to keep it, run
-`terraform destroy -target=module.ec2 -target='module.networking["ec2"]'`, and then set
-`ec2_enabled = false`.
+If you also have EKS, and want to keep it, run `terraform destroy -target=module.ec2`, then set
+`ec2_enabled = false`, and run `terraform apply`, which removes the network of EC2. **Do not add
+`module.networking` to the first one**: Terraform would delete EKS too, with its data.
 
 ## If something fails
 
